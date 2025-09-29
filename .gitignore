@@ -1,0 +1,25 @@
+# Entorno Virtual
+venv/
+/venv/
+
+# Archivos de Python Cache
+__pycache__/
+*.py[cod]
+
+# Archivos generados por el script
+/data/*.csv
+/charts/*.png
+*.sqlite
+*.joblib
+*.log
+
+# Archivos de configuración de IDEs
+.vscode/
+.idea/
+*.DS_Store
+
+# Archivos de Jupyter Notebook
+.ipynb_checkpoints
+
+# Archivos de sistema operativo
+Thumbs.db

@@ -1,0 +1,6 @@
+pandas
+numpy
+yfinance
+pandas-ta
+scikit-learn
+matplotlib
