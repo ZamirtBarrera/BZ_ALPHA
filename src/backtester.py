@@ -12,8 +12,8 @@ from typing import Optional, Tuple
 import os
 
 from typing import Dict
-from src.config import TRAIN_WINDOW_SIZE, TEST_WINDOW_SIZE, COSTOS_TRANSACCION
-from src.model_trainer import entrenar_modelo_ventana, predecir_ventana
+from src.config import TRAIN_WINDOW_SIZE, TEST_WINDOW_SIZE, COSTOS_TRANSACCION, MODELO_A_USAR
+from src.model_trainer import entrenar_modelo_ventana, entrenar_modelo_xgboost, predecir_ventana
 
 
 def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame, 
@@ -30,6 +30,7 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
     """
     try:
         print("[WFA] Iniciando Walk-Forward Analysis...")
+        print(f"[WFA] Modelo seleccionado: {MODELO_A_USAR}")
         
         # Lista para almacenar todas las predicciones
         todas_predicciones = []
@@ -67,13 +68,21 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
             print(f"[WFA] Entrenamiento: {fecha_inicio_train.date()} a {fecha_fin_train.date()}")
             print(f"[WFA] Prueba: {fecha_inicio_test.date()} a {fecha_fin_test.date()}")
             
-            # Entrenar modelo para esta ventana
-            modelo = entrenar_modelo_ventana(
-                datos_completos, 
-                fecha_inicio_train.strftime('%Y-%m-%d'),
-                fecha_fin_train.strftime('%Y-%m-%d'),
-                params_optimizados
-            )
+            # Entrenar modelo para esta ventana según configuración
+            if MODELO_A_USAR == 'XGBoost':
+                modelo = entrenar_modelo_xgboost(
+                    datos_completos, 
+                    fecha_inicio_train.strftime('%Y-%m-%d'),
+                    fecha_fin_train.strftime('%Y-%m-%d'),
+                    params_optimizados
+                )
+            else:  # RandomForest
+                modelo = entrenar_modelo_ventana(
+                    datos_completos, 
+                    fecha_inicio_train.strftime('%Y-%m-%d'),
+                    fecha_fin_train.strftime('%Y-%m-%d'),
+                    params_optimizados
+                )
             
             if modelo is None:
                 print(f"[WFA] Error entrenando modelo en ventana {ventana_actual}")

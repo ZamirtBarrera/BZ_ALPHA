@@ -8,11 +8,76 @@ import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 from sklearn.metrics import accuracy_score, classification_report
-from typing import Optional, Tuple, Dict, List
+from typing import Optional, Tuple, Dict, List, Union
+import xgboost as xgb
 from src.config import FEATURES, TARGET
 
 
-def analizar_importancia_features(modelo: RandomForestClassifier, features: List[str]) -> pd.DataFrame:
+def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_fin_train: str,
+                           params_optimizados: Optional[Dict] = None) -> Optional[xgb.XGBClassifier]:
+    """
+    Entrena un XGBClassifier usando los FEATURES definidos en config.py.
+    
+    Args:
+        datos: DataFrame con características y target
+        fecha_inicio_train: Fecha de inicio del período de entrenamiento
+        fecha_fin_train: Fecha de fin del período de entrenamiento
+        params_optimizados: Diccionario con hiperparámetros optimizados (opcional)
+    
+    Returns:
+        Modelo entrenado o None si hay error
+    """
+    try:
+        # Filtrar datos para el período de entrenamiento
+        datos_train = datos.loc[fecha_inicio_train:fecha_fin_train].copy()
+        
+        if len(datos_train) < 50:  # Mínimo de datos para entrenar
+            print(f"[WARNING] Pocos datos para entrenar: {len(datos_train)} registros")
+            return None
+        
+        # Preparar características y target
+        X_train = datos_train[FEATURES].copy()
+        y_train = datos_train[TARGET].copy()
+        
+        # Verificar que no hay valores nulos
+        if X_train.isnull().any().any() or y_train.isnull().any():
+            print("[WARNING] Valores nulos detectados, eliminando...")
+            mask = ~(X_train.isnull().any(axis=1) | y_train.isnull())
+            X_train = X_train[mask]
+            y_train = y_train[mask]
+        
+        if len(X_train) == 0:
+            print("[ERROR] No hay datos válidos para entrenar")
+            return None
+        
+        # Crear y entrenar el modelo XGBoost
+        modelo = xgb.XGBClassifier(
+            n_estimators=100,
+            max_depth=5,
+            learning_rate=0.1,
+            objective='binary:logistic',
+            eval_metric='logloss',
+            random_state=42,
+            n_jobs=-1
+        )
+        
+        modelo.fit(X_train, y_train)
+        
+        # Calcular accuracy en el conjunto de entrenamiento
+        y_pred_train = modelo.predict(X_train)
+        accuracy_train = accuracy_score(y_train, y_pred_train)
+        
+        print(f"[MODEL] XGBoost entrenado con {len(X_train)} muestras")
+        print(f"[MODEL] Accuracy en entrenamiento: {accuracy_train:.4f}")
+        
+        return modelo
+        
+    except Exception as e:
+        print(f"[ERROR] Error entrenando modelo XGBoost: {str(e)}")
+        return None
+
+
+def analizar_importancia_features(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], features: List[str]) -> pd.DataFrame:
     """
     Analiza la importancia de cada característica en el modelo entrenado.
     
@@ -225,7 +290,7 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         return None
 
 
-def predecir_ventana(modelo: RandomForestClassifier, datos: pd.DataFrame, 
+def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], datos: pd.DataFrame, 
                     fecha_inicio_test: str, fecha_fin_test: str) -> Optional[pd.Series]:
     """
     Realiza predicciones binarias para un período específico.

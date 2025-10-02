@@ -27,6 +27,13 @@ TRAIN_WINDOW_SIZE = 365
 TEST_WINDOW_SIZE = 30
 
 # ============================================================================
+# CONFIGURACIÓN DE MODELO
+# ============================================================================
+
+# Modelo a utilizar: 'RandomForest' o 'XGBoost'
+MODELO_A_USAR = 'XGBoost'  # Cambiar a 'RandomForest' para usar Random Forest
+
+# ============================================================================
 # CONFIGURACIÓN DE CARACTERÍSTICAS TÉCNICAS
 # ============================================================================
 
