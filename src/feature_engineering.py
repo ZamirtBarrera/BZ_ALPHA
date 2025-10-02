@@ -56,6 +56,30 @@ def crear_caracteristicas(datos: pd.DataFrame) -> Optional[pd.DataFrame]:
             df['ADX_14'] = adx_data
         
         # ====================================================================
+        # MACD (Moving Average Convergence Divergence) usando pandas-ta
+        # ====================================================================
+        macd_data = ta.macd(df['Close'], fast=12, slow=26, signal=9)
+        if isinstance(macd_data, pd.DataFrame):
+            # Nos interesa el histograma MACD (MACDh)
+            df['MACDh_12_26_9'] = macd_data['MACDh_12_26_9']
+        
+        # ====================================================================
+        # BANDAS DE BOLLINGER usando pandas-ta
+        # ====================================================================
+        bbands_data = ta.bbands(df['Close'], length=20, std=2)
+        if isinstance(bbands_data, pd.DataFrame):
+            # Nos interesa %B (BBP), que muestra la posición relativa del precio
+            df['BBP_20_2.0_2.0'] = bbands_data['BBP_20_2.0_2.0']
+        
+        # ====================================================================
+        # OSCILADOR ESTOCÁSTICO usando pandas-ta
+        # ====================================================================
+        stoch_data = ta.stoch(df['High'], df['Low'], df['Close'], k=14, d=3)
+        if isinstance(stoch_data, pd.DataFrame):
+            # Nos interesa la línea %K (STOCHk)
+            df['STOCHk_14_3_3'] = stoch_data['STOCHk_14_3_3']
+        
+        # ====================================================================
         # VARIABLE TARGET
         # ====================================================================
         # Target: True si el precio de mañana es mayor que el de hoy

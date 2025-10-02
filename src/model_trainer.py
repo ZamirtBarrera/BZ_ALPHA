@@ -6,12 +6,151 @@ Módulo para entrenar modelos de machine learning.
 import pandas as pd
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 from sklearn.metrics import accuracy_score, classification_report
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Dict, List
 from src.config import FEATURES, TARGET
 
 
-def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_fin_train: str) -> Optional[RandomForestClassifier]:
+def analizar_importancia_features(modelo: RandomForestClassifier, features: List[str]) -> pd.DataFrame:
+    """
+    Analiza la importancia de cada característica en el modelo entrenado.
+    
+    Args:
+        modelo: Modelo RandomForest entrenado
+        features: Lista con nombres de las características
+    
+    Returns:
+        DataFrame con características ordenadas por importancia
+    """
+    try:
+        # Obtener importancias del modelo
+        importances = modelo.feature_importances_
+        
+        # Crear DataFrame con resultados
+        df_importancia = pd.DataFrame({
+            'Característica': features,
+            'Importancia': importances
+        })
+        
+        # Ordenar de mayor a menor importancia
+        df_importancia = df_importancia.sort_values('Importancia', ascending=False)
+        df_importancia = df_importancia.reset_index(drop=True)
+        
+        return df_importancia
+        
+    except Exception as e:
+        print(f"[ERROR] Error analizando importancia: {str(e)}")
+        return pd.DataFrame()
+
+
+def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict) -> Dict:
+    """
+    Optimiza los hiperparámetros del RandomForestClassifier usando GridSearchCV.
+    
+    Args:
+        datos: DataFrame con características y target (subconjunto para optimización)
+        param_grid: Diccionario con la grilla de parámetros a probar
+    
+    Returns:
+        Diccionario con los mejores hiperparámetros encontrados
+    """
+    try:
+        print("\n[OPTIM] ===================================")
+        print("[OPTIM] INICIANDO OPTIMIZACIÓN DE HIPERPARÁMETROS")
+        print("[OPTIM] ===================================")
+        
+        # Preparar datos
+        X = datos[FEATURES].copy()
+        y = datos[TARGET].copy()
+        
+        # Eliminar valores nulos
+        mask = ~(X.isnull().any(axis=1) | y.isnull())
+        X = X[mask]
+        y = y[mask]
+        
+        print(f"[OPTIM] Tamaño del conjunto de optimización: {len(X)} muestras")
+        print(f"[OPTIM] Distribución de clases:")
+        print(f"        - Clase 0 (No comprar): {(y == 0).sum()} ({(y == 0).sum()/len(y)*100:.1f}%)")
+        print(f"        - Clase 1 (Comprar): {(y == 1).sum()} ({(y == 1).sum()/len(y)*100:.1f}%)")
+        
+        # Configurar GridSearchCV con TimeSeriesSplit
+        # TimeSeriesSplit respeta el orden temporal de los datos
+        tscv = TimeSeriesSplit(n_splits=3)
+        
+        # Modelo base
+        rf_base = RandomForestClassifier(
+            random_state=42,
+            n_jobs=-1,
+            class_weight='balanced'
+        )
+        
+        print(f"\n[OPTIM] Configuración de la búsqueda:")
+        print(f"        - Método: GridSearchCV")
+        print(f"        - Validación: TimeSeriesSplit (3 splits)")
+        print(f"        - Métrica: Accuracy")
+        print(f"        - Parámetros a optimizar:")
+        for param, values in param_grid.items():
+            print(f"          * {param}: {values}")
+        
+        # Calcular número total de combinaciones
+        total_combinaciones = 1
+        for values in param_grid.values():
+            total_combinaciones *= len(values)
+        
+        print(f"\n[OPTIM] Total de combinaciones a probar: {total_combinaciones}")
+        print(f"[OPTIM] Esto puede tomar varios minutos...")
+        
+        # Ejecutar búsqueda
+        grid_search = GridSearchCV(
+            estimator=rf_base,
+            param_grid=param_grid,
+            cv=tscv,
+            scoring='accuracy',
+            n_jobs=-1,
+            verbose=1,
+            return_train_score=True
+        )
+        
+        grid_search.fit(X, y)
+        
+        # Extraer resultados
+        best_params = grid_search.best_params_
+        best_score = grid_search.best_score_
+        
+        print(f"\n[OPTIM] ===================================")
+        print(f"[OPTIM] OPTIMIZACIÓN COMPLETADA")
+        print(f"[OPTIM] ===================================")
+        print(f"[OPTIM] Mejores hiperparámetros encontrados:")
+        for param, value in best_params.items():
+            print(f"        - {param}: {value}")
+        print(f"[OPTIM] Mejor accuracy (CV): {best_score:.4f}")
+        
+        # Mostrar top 5 mejores configuraciones
+        print(f"\n[OPTIM] Top 5 mejores configuraciones:")
+        results_df = pd.DataFrame(grid_search.cv_results_)
+        top5 = results_df.nsmallest(5, 'rank_test_score')[['params', 'mean_test_score', 'std_test_score']]
+        for idx, row in top5.iterrows():
+            print(f"        {row['rank_test_score']}. Score: {row['mean_test_score']:.4f} (+/- {row['std_test_score']:.4f})")
+            print(f"           Params: {row['params']}")
+        
+        return best_params
+        
+    except Exception as e:
+        print(f"[ERROR] Error en optimización de hiperparámetros: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        # Devolver parámetros por defecto en caso de error
+        return {
+            'n_estimators': 100,
+            'max_depth': 8,
+            'min_samples_leaf': 5,
+            'max_features': 'sqrt'
+        }
+
+
+def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_fin_train: str, 
+                           params_optimizados: Optional[Dict] = None) -> Optional[RandomForestClassifier]:
     """
     Entrena un RandomForestClassifier usando los FEATURES definidos en config.py.
     
@@ -19,6 +158,7 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         datos: DataFrame con características y target
         fecha_inicio_train: Fecha de inicio del período de entrenamiento
         fecha_fin_train: Fecha de fin del período de entrenamiento
+        params_optimizados: Diccionario con hiperparámetros optimizados (opcional)
     
     Returns:
         Modelo entrenado o None si hay error
@@ -46,16 +186,28 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             print("[ERROR] No hay datos válidos para entrenar")
             return None
         
-        # Crear y entrenar el modelo
-        modelo = RandomForestClassifier(
-            n_estimators=100,
-            max_depth=8,
-            min_samples_split=10,
-            min_samples_leaf=5,
-            random_state=42,
-            n_jobs=-1,
-            class_weight='balanced'
-        )
+        # Usar parámetros optimizados si están disponibles, sino usar valores por defecto
+        if params_optimizados is not None:
+            modelo = RandomForestClassifier(
+                n_estimators=params_optimizados.get('n_estimators', 100),
+                max_depth=params_optimizados.get('max_depth', 8),
+                min_samples_leaf=params_optimizados.get('min_samples_leaf', 5),
+                max_features=params_optimizados.get('max_features', 'sqrt'),
+                random_state=42,
+                n_jobs=-1,
+                class_weight='balanced'
+            )
+        else:
+            # Parámetros por defecto originales
+            modelo = RandomForestClassifier(
+                n_estimators=100,
+                max_depth=8,
+                min_samples_split=10,
+                min_samples_leaf=5,
+                random_state=42,
+                n_jobs=-1,
+                class_weight='balanced'
+            )
         
         modelo.fit(X_train, y_train)
         
@@ -76,7 +228,7 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
 def predecir_ventana(modelo: RandomForestClassifier, datos: pd.DataFrame, 
                     fecha_inicio_test: str, fecha_fin_test: str) -> Optional[pd.Series]:
     """
-    Realiza predicciones para un período específico.
+    Realiza predicciones binarias para un período específico.
     
     Args:
         modelo: Modelo entrenado
@@ -85,7 +237,7 @@ def predecir_ventana(modelo: RandomForestClassifier, datos: pd.DataFrame,
         fecha_fin_test: Fecha de fin del período de prueba
     
     Returns:
-        Serie con predicciones o None si hay error
+        Serie con predicciones binarias (0 o 1) o None si hay error
     """
     try:
         # Filtrar datos para el período de prueba
@@ -103,7 +255,7 @@ def predecir_ventana(modelo: RandomForestClassifier, datos: pd.DataFrame,
             print("[WARNING] Valores nulos en datos de prueba, rellenando con 0")
             X_test = X_test.fillna(0)
         
-        # Realizar predicciones
+        # Realizar predicciones binarias
         predicciones = modelo.predict(X_test)
         
         # Crear serie con las predicciones

@@ -11,16 +11,19 @@ from datetime import datetime, timedelta
 from typing import Optional, Tuple
 import os
 
+from typing import Dict
 from src.config import TRAIN_WINDOW_SIZE, TEST_WINDOW_SIZE, COSTOS_TRANSACCION
 from src.model_trainer import entrenar_modelo_ventana, predecir_ventana
 
 
-def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame) -> Optional[pd.Series]:
+def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame, 
+                                   params_optimizados: Optional[Dict] = None) -> Optional[pd.Series]:
     """
     Ejecuta Walk-Forward Analysis para generar predicciones out-of-sample.
     
     Args:
         datos_completos: DataFrame con todas las características y target
+        params_optimizados: Diccionario con hiperparámetros optimizados (opcional)
     
     Returns:
         Serie consolidada con todas las predicciones out-of-sample
@@ -68,7 +71,8 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame) -> Optional[pd
             modelo = entrenar_modelo_ventana(
                 datos_completos, 
                 fecha_inicio_train.strftime('%Y-%m-%d'),
-                fecha_fin_train.strftime('%Y-%m-%d')
+                fecha_fin_train.strftime('%Y-%m-%d'),
+                params_optimizados
             )
             
             if modelo is None:
@@ -118,12 +122,16 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
     """
     Ejecuta backtesting con las predicciones out-of-sample.
     
+    ESTRATEGIA LONG-ONLY:
+    - Predicción = 1: Posición LARGA (invertido)
+    - Predicción = 0: CASH (sin posición, retorno 0)
+    
     CORRECCIÓN CRÍTICA #2: Corrige el Look-Ahead Bias aplicando .shift(1) a las predicciones.
     CORRECCIÓN CRÍTICA #3: Simulación realista sin .clip() artificial.
     
     Args:
         datos_completos: DataFrame con datos completos
-        predicciones: Serie con predicciones out-of-sample
+        predicciones: Serie con predicciones out-of-sample (0 o 1)
         ticker: Símbolo del activo
     
     Returns:
@@ -131,6 +139,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
     """
     try:
         print("\n[BACKTEST] Iniciando backtesting...")
+        print(f"[BACKTEST] Estrategia: Long-Only (Binaria)")
         
         # Alinear datos y predicciones
         datos_backtest = datos_completos.loc[predicciones.index].copy()
@@ -163,7 +172,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
             retorno_dia = retornos_diarios.loc[fecha]
             prediccion = predicciones_shifted.loc[fecha]
             
-            # Estrategia BZ Alpha: solo comprar si predicción es 1 (alcista)
+            # ESTRATEGIA LONG-ONLY: solo comprar si predicción es 1 (alcista)
             if prediccion == 1:
                 # Aplicar retorno menos costos de transacción
                 retorno_neto = retorno_dia - COSTOS_TRANSACCION
@@ -204,7 +213,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
 def crear_grafico_backtest(datos: pd.DataFrame, capital_bz: list, capital_bh: list, 
                           predicciones: pd.Series, ticker: str) -> None:
     """
-    Crea gráfico de resultados del backtesting.
+    Crea gráfico de resultados del backtesting con estrategia Long-Only.
     """
     try:
         # Crear directorio de gráficos si no existe

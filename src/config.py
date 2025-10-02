@@ -31,7 +31,18 @@ TEST_WINDOW_SIZE = 30
 # ============================================================================
 
 # Lista de características para el modelo
-FEATURES = ['SMA_20', 'SMA_50', 'Return', 'Volatility', 'RSI', 'ADX_14']
+# Versión 2.0 (ÓPTIMA): 9 características balanceadas
+FEATURES = [
+    'SMA_20',           # Media móvil simple 20 períodos
+    'SMA_50',           # Media móvil simple 50 períodos
+    'Return',           # Retorno diario
+    'Volatility',       # Volatilidad móvil 20 períodos
+    'RSI',              # Relative Strength Index
+    'ADX_14',           # Average Directional Index
+    'MACDh_12_26_9',    # MACD Histograma
+    'BBP_20_2.0_2.0',   # Bollinger Bands %B (posición relativa)
+    'STOCHk_14_3_3'     # Stochastic Oscillator %K
+]
 
 # Variable objetivo
 TARGET = 'Target'

@@ -7,6 +7,7 @@ de manera modular y profesional siguiendo el plano de construcción.
 """
 
 from datetime import datetime
+import pandas as pd
 
 # Importar configuraciones
 from src.config import TICKER, FECHA_INICIO, FECHA_FIN
@@ -14,7 +15,9 @@ from src.config import TICKER, FECHA_INICIO, FECHA_FIN
 # Importar módulos del pipeline
 from src.data_manager import descargar_datos
 from src.feature_engineering import crear_caracteristicas
+from src.model_trainer import optimizar_hiperparametros, analizar_importancia_features, entrenar_modelo_ventana
 from src.backtester import ejecutar_walk_forward_analysis, ejecutar_backtesting
+from src.config import FEATURES
 
 
 def main() -> None:
@@ -65,19 +68,106 @@ def main() -> None:
         print(f"[SUCCESS] Dataset preparado: {len(datos_completos)} registros")
         
         # ====================================================================
-        # PASO 3: WALK-FORWARD ANALYSIS
+        # PASO 2.5: OPTIMIZACIÓN DE HIPERPARÁMETROS
         # ====================================================================
         print("\n" + "=" * 60)
-        print("[STEP 3] WALK-FORWARD ANALYSIS")
+        print("[STEP 2.5] OPTIMIZACIÓN DE HIPERPARÁMETROS")
         print("=" * 60)
         
-        predicciones_consolidadas = ejecutar_walk_forward_analysis(datos_completos)
+        # Crear subconjunto de datos para optimización (primeros 3 años)
+        fecha_inicio_optim = datos_completos.index[0]
+        fecha_fin_optim = fecha_inicio_optim + pd.DateOffset(years=3)
+        
+        # Asegurar que no excedemos los datos disponibles
+        if fecha_fin_optim > datos_completos.index[-1]:
+            fecha_fin_optim = datos_completos.index[-1]
+        
+        datos_optimizacion = datos_completos.loc[fecha_inicio_optim:fecha_fin_optim].copy()
+        
+        print(f"[OPTIM] Conjunto de datos para optimización:")
+        print(f"        - Fecha inicio: {datos_optimizacion.index[0].date()}")
+        print(f"        - Fecha fin: {datos_optimizacion.index[-1].date()}")
+        print(f"        - Total registros: {len(datos_optimizacion)}")
+        
+        # Definir grilla de parámetros para búsqueda
+        param_grid = {
+            'n_estimators': [50, 100, 200],
+            'max_depth': [5, 10, 20, None],
+            'min_samples_leaf': [5, 10, 20],
+            'max_features': ['sqrt', 'log2']
+        }
+        
+        # Ejecutar optimización
+        best_params = optimizar_hiperparametros(datos_optimizacion, param_grid)
+        
+        print(f"\n[SUCCESS] Optimización completada")
+        print(f"[INFO] Mejores parámetros a usar en Walk-Forward Analysis:")
+        for param, value in best_params.items():
+            print(f"       * {param}: {value}")
+        
+        # ====================================================================
+        # PASO 3: WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS OPTIMIZADOS
+        # ====================================================================
+        print("\n" + "=" * 60)
+        print("[STEP 3] WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS OPTIMIZADOS")
+        print("=" * 60)
+        
+        predicciones_consolidadas = ejecutar_walk_forward_analysis(datos_completos, best_params)
         
         if predicciones_consolidadas is None or predicciones_consolidadas.empty:
             print("[FAIL] Walk-Forward Analysis falló.")
             return
         
         print(f"[SUCCESS] Predicciones out-of-sample generadas: {len(predicciones_consolidadas)}")
+        
+        # ====================================================================
+        # PASO 3.5: ANÁLISIS DE IMPORTANCIA DE CARACTERÍSTICAS
+        # ====================================================================
+        print("\n" + "=" * 60)
+        print("[STEP 3.5] ANÁLISIS DE IMPORTANCIA DE CARACTERÍSTICAS")
+        print("=" * 60)
+        
+        # Entrenar un modelo representativo en los primeros 3 años para análisis
+        fecha_inicio_analisis = datos_completos.index[0]
+        fecha_fin_analisis = fecha_inicio_analisis + pd.DateOffset(years=3)
+        
+        print(f"[IMPORTANCE] Entrenando modelo representativo para análisis...")
+        print(f"[IMPORTANCE] Período: {fecha_inicio_analisis.date()} a {fecha_fin_analisis.date()}")
+        
+        modelo_analisis = entrenar_modelo_ventana(
+            datos_completos,
+            fecha_inicio_analisis.strftime('%Y-%m-%d'),
+            fecha_fin_analisis.strftime('%Y-%m-%d'),
+            best_params
+        )
+        
+        if modelo_analisis is not None:
+            # Analizar importancia de características
+            df_importancia = analizar_importancia_features(modelo_analisis, FEATURES)
+            
+            print(f"\n[IMPORTANCE] === IMPORTANCIA DE CARACTERÍSTICAS ===")
+            print(f"[IMPORTANCE] Ranking de características (más importante → menos):\n")
+            
+            for idx, row in df_importancia.iterrows():
+                barra = "█" * int(row['Importancia'] * 100)
+                print(f"  {idx+1}. {row['Característica']:20s} | {row['Importancia']:.4f} | {barra}")
+            
+            print(f"\n[IMPORTANCE] === RESUMEN ===")
+            top_3 = df_importancia.head(3)['Característica'].tolist()
+            bottom_3 = df_importancia.tail(3)['Característica'].tolist()
+            print(f"[IMPORTANCE] Top 3 más importantes: {', '.join(top_3)}")
+            print(f"[IMPORTANCE] Bottom 3 menos importantes: {', '.join(bottom_3)}")
+            
+            # Identificar features con muy baja importancia
+            umbral_bajo = 0.05
+            features_bajas = df_importancia[df_importancia['Importancia'] < umbral_bajo]
+            if not features_bajas.empty:
+                print(f"\n[IMPORTANCE] ⚠️ Features con importancia < {umbral_bajo}:")
+                for _, row in features_bajas.iterrows():
+                    print(f"             - {row['Característica']}: {row['Importancia']:.4f}")
+                print(f"[IMPORTANCE] Estas features podrían eliminarse para simplificar el modelo.")
+        else:
+            print("[WARNING] No se pudo entrenar modelo para análisis de importancia")
         
         # ====================================================================
         # PASO 4: BACKTESTING
@@ -102,8 +192,10 @@ def main() -> None:
         print("[SUCCESS] Todos los componentes funcionan correctamente:")
         print("   * [OK] Descarga directa de datos (sin requests_cache)")
         print("   * [OK] Barrera de protección para MultiIndex")
-        print("   * [OK] Características técnicas con pandas-ta")
-        print("   * [OK] Walk-Forward Analysis robusto")
+        print("   * [OK] Características técnicas optimizadas (9 features)")
+        print("   * [OK] Optimización de Hiperparámetros con GridSearchCV")
+        print("   * [OK] Análisis de Importancia de Características")
+        print("   * [OK] Walk-Forward Analysis con parámetros optimizados")
         print("   * [OK] CORRECCIÓN CRÍTICA #2: Look-Ahead Bias corregido")
         print("   * [OK] CORRECCIÓN CRÍTICA #3: Simulación realista sin .clip()")
         print("   * [OK] Visualización profesional")
