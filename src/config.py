@@ -60,3 +60,10 @@ TARGET = 'Target'
 
 # Costos de transacción (como porcentaje)
 COSTOS_TRANSACCION = 0.001  # 0.1%
+
+# ============================================================================
+# CONFIGURACIÓN DE TRAILING STOP LOSS
+# ============================================================================
+
+# Porcentaje de Trailing Stop Loss (como decimal)
+TRAILING_STOP_PCT = 0.10  # 10% de distancia desde el precio máximo alcanzado

@@ -5,15 +5,142 @@ Incluye correcciones críticas para Look-Ahead Bias y simulación realista.
 """
 
 import pandas as pd
-import numpy as np
 import matplotlib.pyplot as plt
 from datetime import datetime, timedelta
 from typing import Optional, Tuple
 import os
 
 from typing import Dict
-from src.config import TRAIN_WINDOW_SIZE, TEST_WINDOW_SIZE, COSTOS_TRANSACCION, MODELO_A_USAR
+from src.config import TRAIN_WINDOW_SIZE, TEST_WINDOW_SIZE, COSTOS_TRANSACCION, MODELO_A_USAR, TRAILING_STOP_PCT
+
+# Constante para capital inicial
+CAPITAL_INICIAL = 10000
 from src.model_trainer import entrenar_modelo_ventana, entrenar_modelo_xgboost, predecir_ventana
+
+
+def calcular_metricas_rendimiento(retornos: pd.Series) -> dict:
+    """
+    Calcula métricas de rendimiento a partir de una serie de retornos.
+    """
+    try:
+        # Rendimiento acumulado
+        rendimiento_acum = (1 + retornos).cumprod()
+        rendimiento_total = (rendimiento_acum.iloc[-1] - 1) * 100
+        
+        # Métricas adicionales
+        volatilidad = retornos.std() * (252 ** 0.5) * 100  # Anualizada
+        sharpe_ratio = (retornos.mean() * 252) / (retornos.std() * (252 ** 0.5)) if retornos.std() > 0 else 0
+        
+        # Máximo drawdown
+        peak = rendimiento_acum.expanding().max()
+        drawdown = (rendimiento_acum - peak) / peak
+        max_drawdown = drawdown.min() * 100
+        
+        return {
+            'rendimiento_total': rendimiento_total,
+            'rendimiento_acum': rendimiento_acum,
+            'volatilidad': volatilidad,
+            'sharpe_ratio': sharpe_ratio,
+            'max_drawdown': max_drawdown
+        }
+    except Exception as e:
+        print(f"[ERROR] Error calculando métricas: {str(e)}")
+        return {
+            'rendimiento_total': 0.0,
+            'rendimiento_acum': pd.Series([1.0]),
+            'volatilidad': 0.0,
+            'sharpe_ratio': 0.0,
+            'max_drawdown': 0.0
+        }
+
+
+def mostrar_reporte_backtesting(metricas_bz: dict, metricas_bh: dict) -> None:
+    """
+    Muestra el reporte de backtesting con métricas comparativas.
+    """
+    try:
+        print("\n" + "=" * 70)
+        print("REPORTE DE BACKTESTING - BZ ALPHA vs BUY & HOLD")
+        print("=" * 70)
+        
+        print(f"\n📊 RENDIMIENTO TOTAL:")
+        print(f"   BZ Alpha Strategy: {metricas_bz['rendimiento_total']:.2f}%")
+        print(f"   Buy & Hold:        {metricas_bh['rendimiento_total']:.2f}%")
+        
+        diferencia = metricas_bz['rendimiento_total'] - metricas_bh['rendimiento_total']
+        print(f"   Diferencia:        {diferencia:+.2f}pp")
+        
+        print(f"\n📈 MÉTRICAS DE RIESGO:")
+        print(f"   Volatilidad BZ Alpha: {metricas_bz['volatilidad']:.2f}%")
+        print(f"   Volatilidad Buy&Hold: {metricas_bh['volatilidad']:.2f}%")
+        print(f"   Sharpe BZ Alpha:      {metricas_bz['sharpe_ratio']:.3f}")
+        print(f"   Sharpe Buy&Hold:      {metricas_bh['sharpe_ratio']:.3f}")
+        print(f"   Max Drawdown BZ Alpha: {metricas_bz['max_drawdown']:.2f}%")
+        print(f"   Max Drawdown Buy&Hold: {metricas_bh['max_drawdown']:.2f}%")
+        
+        print(f"\n🎯 EVALUACIÓN:")
+        if diferencia > 0:
+            print(f"   ✅ BZ Alpha supera Buy & Hold por {diferencia:.2f}pp")
+        else:
+            print(f"   ⚠️ Buy & Hold supera BZ Alpha por {abs(diferencia):.2f}pp")
+            
+        print("=" * 70)
+        
+    except Exception as e:
+        print(f"[ERROR] Error mostrando reporte: {str(e)}")
+
+
+def generar_grafico_backtesting(equity_bz: pd.Series, equity_bh: pd.Series, 
+                               predicciones: pd.Series, ticker: str) -> None:
+    """
+    Genera gráfico de backtesting con curva de capital y señales.
+    """
+    try:
+        # Crear directorio de gráficos si no existe
+        os.makedirs('charts', exist_ok=True)
+        
+        fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(16, 12))
+        
+        # Gráfico 1: Curva de capital
+        ax1.plot(equity_bz.index, equity_bz, label='BZ Alpha Strategy', color='#2E86AB', linewidth=2)
+        ax1.plot(equity_bh.index, equity_bh, label='Buy & Hold', color='#A23B72', linewidth=2)
+        ax1.set_title(f'Curva de Capital - {ticker}')
+        ax1.set_ylabel('Capital ($)')
+        ax1.legend()
+        ax1.grid(True, alpha=0.3)
+        
+        # Gráfico 2: Retornos acumulados
+        retornos_bz = (equity_bz / CAPITAL_INICIAL - 1) * 100
+        retornos_bh = (equity_bh / CAPITAL_INICIAL - 1) * 100
+        
+        ax2.plot(retornos_bz.index, retornos_bz, label='BZ Alpha (%)', color='#2E86AB', linewidth=2)
+        ax2.plot(retornos_bh.index, retornos_bh, label='Buy & Hold (%)', color='#A23B72', linewidth=2)
+        ax2.set_title('Retornos Acumulados (%)')
+        ax2.set_ylabel('Retorno (%)')
+        ax2.legend()
+        ax2.grid(True, alpha=0.3)
+        
+        # Gráfico 3: Señales del modelo
+        ax3.plot(predicciones.index, predicciones, label='Señales', color='orange', alpha=0.7)
+        ax3.fill_between(predicciones.index, 0, predicciones, alpha=0.3, color='orange')
+        ax3.set_title('Señales del Modelo (1=Compra, 0=Mantener)')
+        ax3.set_ylabel('Señal')
+        ax3.set_xlabel('Fecha')
+        ax3.legend()
+        ax3.grid(True, alpha=0.3)
+        
+        plt.tight_layout()
+        
+        # Guardar gráfico
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        filename = f'charts/backtest_final_{ticker}_{timestamp}.png'
+        plt.savefig(filename, dpi=300, bbox_inches='tight')
+        plt.close()
+        
+        print(f"[CHART] Gráfico final guardado: {filename}")
+        
+    except Exception as e:
+        print(f"[ERROR] Error generando gráfico: {str(e)}")
 
 
 def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame, 
@@ -129,14 +256,12 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
 
 def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series, ticker: str) -> Tuple[float, float]:
     """
-    Ejecuta backtesting con las predicciones out-of-sample.
+    Ejecuta backtesting con las predicciones out-of-sample y Trailing Stop Loss dinámico.
     
-    ESTRATEGIA LONG-ONLY:
-    - Predicción = 1: Posición LARGA (invertido)
-    - Predicción = 0: CASH (sin posición, retorno 0)
-    
-    CORRECCIÓN CRÍTICA #2: Corrige el Look-Ahead Bias aplicando .shift(1) a las predicciones.
-    CORRECCIÓN CRÍTICA #3: Simulación realista sin .clip() artificial.
+    ESTRATEGIA LONG-ONLY CON TRAILING STOP LOSS:
+    - Predicción = 1: Entrar en posición LARGA
+    - Predicción = 0: Salir de posición (si está en una)
+    - TSL: Proteger ganancias con stop dinámico del 10%
     
     Args:
         datos_completos: DataFrame con datos completos
@@ -146,77 +271,74 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
     Returns:
         Tupla con (rendimiento_bz_alpha, rendimiento_buy_hold)
     """
+    # <--- INICIO DEL BLOQUE DE REEMPLAZO --->
+    print("\n" + "=" * 70)
+    print(f"[BACKTEST] EJECUTANDO SIMULACIÓN FINAL CON TRAILING STOP ({TRAILING_STOP_PCT:.0%})")
+    print("=" * 70)
+
     try:
-        print("\n[BACKTEST] Iniciando backtesting...")
-        print(f"[BACKTEST] Estrategia: Long-Only (Binaria)")
-        
-        # Alinear datos y predicciones
-        datos_backtest = datos_completos.loc[predicciones.index].copy()
-        
-        # CORRECCIÓN CRÍTICA #2: Aplicar shift(1) para evitar Look-Ahead Bias
-        # Las predicciones del día anterior determinan la posición de hoy
-        predicciones_shifted = predicciones.shift(1)
-        
-        # Eliminar el primer día (no tiene predicción del día anterior)
-        datos_backtest = datos_backtest.iloc[1:]
-        predicciones_shifted = predicciones_shifted.iloc[1:]
-        
-        print(f"[BACKTEST] Período de backtesting: {datos_backtest.index[0].date()} a {datos_backtest.index[-1].date()}")
-        print(f"[BACKTEST] Días de trading: {len(datos_backtest)}")
-        
-        # Calcular retornos diarios
-        retornos_diarios = datos_backtest['Close'].pct_change().fillna(0)
-        
-        # CORRECCIÓN CRÍTICA #3: Simulación realista de crecimiento de capital
-        capital_inicial = 10000  # $10,000 inicial
-        capital_bz_alpha = capital_inicial
-        capital_buy_hold = capital_inicial
-        
-        # Listas para tracking del capital
-        historial_capital_bz = [capital_inicial]
-        historial_capital_bh = [capital_inicial]
-        
-        # Simular trading día a día
-        for i, fecha in enumerate(datos_backtest.index):
-            retorno_dia = retornos_diarios.loc[fecha]
-            prediccion = predicciones_shifted.loc[fecha]
-            
-            # ESTRATEGIA LONG-ONLY: solo comprar si predicción es 1 (alcista)
-            if prediccion == 1:
-                # Aplicar retorno menos costos de transacción
-                retorno_neto = retorno_dia - COSTOS_TRANSACCION
-                capital_bz_alpha *= (1 + retorno_neto)
+        backtest_df = datos_completos.loc[predicciones.index].copy()
+        backtest_df['Signal'] = predicciones.shift(1)
+        backtest_df.dropna(subset=['Signal'], inplace=True)
+
+        capital = CAPITAL_INICIAL
+        en_posicion = False
+        precio_entrada = 0.0
+        precio_maximo_trade = 0.0
+        equity_curve = []
+        num_operaciones = 0
+
+        for fecha, row in backtest_df.iterrows():
+            precio_actual = row['Close']
+            signal = row['Signal']
+
+            # Lógica de Salida
+            if en_posicion:
+                nivel_tsl = precio_maximo_trade * (1 - TRAILING_STOP_PCT)
+                if precio_actual < nivel_tsl or signal == 0:
+                    capital *= (precio_actual / precio_entrada)
+                    capital *= (1 - COSTOS_TRANSACCION)
+                    en_posicion = False
+
+            # Lógica de Entrada
+            if not en_posicion and signal == 1:
+                en_posicion = True
+                precio_entrada = precio_actual
+                precio_maximo_trade = precio_actual
+                capital *= (1 - COSTOS_TRANSACCION)
+                num_operaciones += 1
+
+            # Actualizar el valor del portafolio para el día
+            if en_posicion:
+                precio_maximo_trade = max(precio_maximo_trade, precio_actual)
+                equity_actual = capital * (precio_actual / precio_entrada)
+                equity_curve.append(equity_actual)
             else:
-                # No hacer nada (mantener efectivo), no hay retorno
-                pass
-            
-            # Estrategia Buy & Hold: siempre invertido
-            retorno_bh_neto = retorno_dia - (COSTOS_TRANSACCION if i == 0 else 0)  # Solo costo inicial
-            capital_buy_hold *= (1 + retorno_bh_neto)
-            
-            historial_capital_bz.append(capital_bz_alpha)
-            historial_capital_bh.append(capital_buy_hold)
-        
-        # Calcular rendimientos totales
-        rendimiento_bz_alpha = ((capital_bz_alpha - capital_inicial) / capital_inicial) * 100
-        rendimiento_buy_hold = ((capital_buy_hold - capital_inicial) / capital_inicial) * 100
-        
-        print(f"\n[BACKTEST] === RESULTADOS FINALES ===")
-        print(f"[BACKTEST] Capital inicial: ${capital_inicial:,.2f}")
-        print(f"[BACKTEST] Capital final BZ Alpha: ${capital_bz_alpha:,.2f}")
-        print(f"[BACKTEST] Capital final Buy & Hold: ${capital_buy_hold:,.2f}")
-        print(f"[BACKTEST] Rendimiento BZ Alpha: {rendimiento_bz_alpha:.2f}%")
-        print(f"[BACKTEST] Rendimiento Buy & Hold: {rendimiento_buy_hold:.2f}%")
-        
-        # Crear visualización
-        crear_grafico_backtest(datos_backtest, historial_capital_bz[1:], historial_capital_bh[1:], 
-                              predicciones_shifted, ticker)
-        
-        return rendimiento_bz_alpha, rendimiento_buy_hold
-        
+                equity_curve.append(capital)
+
+        backtest_df['Strategy_Equity'] = equity_curve
+        backtest_df['Market_Return'] = backtest_df['Close'].pct_change().fillna(0)
+        backtest_df['Buy_and_Hold_Equity'] = CAPITAL_INICIAL * (1 + backtest_df['Market_Return']).cumprod()
+
+        metricas_bz = calcular_metricas_rendimiento(backtest_df['Strategy_Equity'].pct_change().fillna(0))
+        metricas_bh = calcular_metricas_rendimiento(backtest_df['Market_Return'])
+
+        mostrar_reporte_backtesting(metricas_bz, metricas_bh)
+        generar_grafico_backtesting(
+            metricas_bz['rendimiento_acum'], 
+            metricas_bh['rendimiento_acum'], 
+            predicciones, 
+            ticker
+        )
+
+        return metricas_bz['rendimiento_total'], metricas_bh['rendimiento_total']
+
     except Exception as e:
-        print(f"[ERROR] Error en backtesting: {str(e)}")
+        print(f"[ERROR] Error durante backtesting: {str(e)}")
+        import traceback
+        traceback.print_exc()
         return 0.0, 0.0
+    # <--- FIN DEL BLOQUE DE REEMPLAZO --->
 
 
 def crear_grafico_backtest(datos: pd.DataFrame, capital_bz: list, capital_bh: list, 
