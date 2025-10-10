@@ -254,26 +254,30 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
         return None
         
 
-def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series, ticker: str) -> Tuple[float, float]:
+def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series, ticker: str, tsl_valor: Optional[float] = None) -> Tuple[float, float, dict]:
     """
     Ejecuta backtesting con las predicciones out-of-sample y Trailing Stop Loss dinámico.
     
     ESTRATEGIA LONG-ONLY CON TRAILING STOP LOSS:
     - Predicción = 1: Entrar en posición LARGA
     - Predicción = 0: Salir de posición (si está en una)
-    - TSL: Proteger ganancias con stop dinámico del 10%
+    - TSL: Proteger ganancias con stop dinámico configurable
     
     Args:
         datos_completos: DataFrame con datos completos
         predicciones: Serie con predicciones out-of-sample (0 o 1)
         ticker: Símbolo del activo
+        tsl_valor: Valor opcional del Trailing Stop Loss (si no se pasa, usa el de config.py)
     
     Returns:
-        Tupla con (rendimiento_bz_alpha, rendimiento_buy_hold)
+        Tupla con (rendimiento_bz_alpha, rendimiento_buy_hold, metricas_bz)
     """
     # <--- INICIO DEL BLOQUE DE REEMPLAZO --->
+    # Usar el valor personalizado o el por defecto
+    tsl_a_usar = tsl_valor if tsl_valor is not None else TRAILING_STOP_PCT
+    
     print("\n" + "=" * 70)
-    print(f"[BACKTEST] EJECUTANDO SIMULACIÓN FINAL CON TRAILING STOP ({TRAILING_STOP_PCT:.0%})")
+    print(f"[BACKTEST] EJECUTANDO SIMULACIÓN FINAL CON TRAILING STOP ({tsl_a_usar:.0%})")
     print("=" * 70)
 
     try:
@@ -294,7 +298,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
 
             # Lógica de Salida
             if en_posicion:
-                nivel_tsl = precio_maximo_trade * (1 - TRAILING_STOP_PCT)
+                nivel_tsl = precio_maximo_trade * (1 - tsl_a_usar)
                 if precio_actual < nivel_tsl or signal == 0:
                     capital *= (precio_actual / precio_entrada)
                     capital *= (1 - COSTOS_TRANSACCION)
@@ -331,13 +335,13 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
             ticker
         )
 
-        return metricas_bz['rendimiento_total'], metricas_bh['rendimiento_total']
+        return metricas_bz['rendimiento_total'], metricas_bh['rendimiento_total'], metricas_bz
 
     except Exception as e:
         print(f"[ERROR] Error durante backtesting: {str(e)}")
         import traceback
         traceback.print_exc()
-        return 0.0, 0.0
+        return 0.0, 0.0, {}
     # <--- FIN DEL BLOQUE DE REEMPLAZO --->
 
 

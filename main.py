@@ -4,6 +4,9 @@ Sistema de trading algorítmico con Walk-Forward Analysis.
 
 Este es el orquestador principal que ejecuta todo el pipeline de BZ Alpha
 de manera modular y profesional siguiendo el plano de construcción.
+
+VERSIÓN OPTIMIZACIÓN TSL: Este script prueba múltiples valores de Trailing Stop Loss
+para encontrar el valor óptimo del parámetro.
 """
 
 from datetime import datetime
@@ -170,51 +173,142 @@ def main() -> None:
             print("[WARNING] No se pudo entrenar modelo para análisis de importancia")
         
         # ====================================================================
-        # PASO 4: BACKTESTING
+        # PASO 4: OPTIMIZACIÓN DE TRAILING STOP LOSS
         # ====================================================================
         print("\n" + "=" * 60)
-        print("[STEP 4] BACKTESTING CON PREDICCIONES OUT-OF-SAMPLE")
+        print("[STEP 4] OPTIMIZACIÓN DE TRAILING STOP LOSS")
         print("=" * 60)
         
-        rendimiento_bz_alpha, rendimiento_buy_hold = ejecutar_backtesting(
-            datos_completos=datos_completos,
-            predicciones=predicciones_consolidadas,
-            ticker=TICKER
+        # Lista de valores TSL a probar
+        tsl_a_probar = [0.05, 0.10, 0.15, 0.20]
+        resultados_tsl = []
+        
+        print(f"[TSL OPTIM] Probando {len(tsl_a_probar)} valores diferentes de TSL...")
+        print(f"[TSL OPTIM] Valores a probar: {[f'{tsl:.0%}' for tsl in tsl_a_probar]}")
+        
+        # Bucle para probar cada valor de TSL
+        for idx, tsl in enumerate(tsl_a_probar, 1):
+            print("\n" + "=" * 60)
+            print(f"[TSL OPTIM] PRUEBA {idx}/{len(tsl_a_probar)}: TSL = {tsl:.0%}")
+            print("=" * 60)
+            
+            # Ejecutar backtesting con el valor de TSL actual
+            rendimiento_bz_alpha, rendimiento_buy_hold, metricas_bz = ejecutar_backtesting(
+                datos_completos=datos_completos,
+                predicciones=predicciones_consolidadas,
+                ticker=TICKER,
+                tsl_valor=tsl
+            )
+            
+            # Almacenar resultados
+            resultados_tsl.append({
+                'TSL': f'{tsl:.0%}',
+                'TSL_decimal': tsl,
+                'Rendimiento_Total': rendimiento_bz_alpha,
+                'Sharpe_Ratio': metricas_bz.get('sharpe_ratio', 0.0),
+                'Max_Drawdown': metricas_bz.get('max_drawdown', 0.0),
+                'Volatilidad': metricas_bz.get('volatilidad', 0.0)
+            })
+            
+            print(f"[TSL OPTIM] TSL {tsl:.0%} completado: Rendimiento = {rendimiento_bz_alpha:.2f}%")
+        
+        # ====================================================================
+        # PASO 5: ANÁLISIS COMPARATIVO Y RECOMENDACIÓN
+        # ====================================================================
+        print("\n" + "=" * 80)
+        print("*** ANÁLISIS COMPARATIVO DE TRAILING STOP LOSS ***")
+        print("=" * 80)
+        
+        # Crear DataFrame con resultados
+        df_resultados = pd.DataFrame(resultados_tsl)
+        
+        # Mostrar tabla comparativa
+        print("\n📊 TABLA COMPARATIVA DE RESULTADOS:\n")
+        print(df_resultados.to_string(index=False))
+        
+        # Encontrar el mejor valor según diferentes métricas
+        mejor_rendimiento = df_resultados.loc[df_resultados['Rendimiento_Total'].idxmax()]
+        mejor_sharpe = df_resultados.loc[df_resultados['Sharpe_Ratio'].idxmax()]
+        menor_drawdown = df_resultados.loc[df_resultados['Max_Drawdown'].idxmax()]  # Máximo porque es negativo
+        
+        print("\n" + "=" * 80)
+        print("🏆 ANÁLISIS DE RESULTADOS:")
+        print("=" * 80)
+        
+        print(f"\n1. MEJOR RENDIMIENTO TOTAL:")
+        print(f"   TSL: {mejor_rendimiento['TSL']}")
+        print(f"   Rendimiento: {mejor_rendimiento['Rendimiento_Total']:.2f}%")
+        print(f"   Sharpe Ratio: {mejor_rendimiento['Sharpe_Ratio']:.3f}")
+        print(f"   Max Drawdown: {mejor_rendimiento['Max_Drawdown']:.2f}%")
+        
+        print(f"\n2. MEJOR SHARPE RATIO (Mejor relación riesgo/retorno):")
+        print(f"   TSL: {mejor_sharpe['TSL']}")
+        print(f"   Rendimiento: {mejor_sharpe['Rendimiento_Total']:.2f}%")
+        print(f"   Sharpe Ratio: {mejor_sharpe['Sharpe_Ratio']:.3f}")
+        print(f"   Max Drawdown: {mejor_sharpe['Max_Drawdown']:.2f}%")
+        
+        print(f"\n3. MENOR DRAWDOWN (Menor pérdida máxima):")
+        print(f"   TSL: {menor_drawdown['TSL']}")
+        print(f"   Rendimiento: {menor_drawdown['Rendimiento_Total']:.2f}%")
+        print(f"   Sharpe Ratio: {menor_drawdown['Sharpe_Ratio']:.3f}")
+        print(f"   Max Drawdown: {menor_drawdown['Max_Drawdown']:.2f}%")
+        
+        # ====================================================================
+        # RECOMENDACIÓN PROFESIONAL
+        # ====================================================================
+        print("\n" + "=" * 80)
+        print("💡 RECOMENDACIÓN PROFESIONAL:")
+        print("=" * 80)
+        
+        # Calcular un score compuesto (ponderado)
+        # 40% Rendimiento, 40% Sharpe, 20% Drawdown
+        df_resultados['Score_Compuesto'] = (
+            0.40 * (df_resultados['Rendimiento_Total'] / df_resultados['Rendimiento_Total'].max()) +
+            0.40 * (df_resultados['Sharpe_Ratio'] / df_resultados['Sharpe_Ratio'].max()) +
+            0.20 * (df_resultados['Max_Drawdown'] / df_resultados['Max_Drawdown'].max())
         )
+        
+        mejor_compuesto = df_resultados.loc[df_resultados['Score_Compuesto'].idxmax()]
+        
+        print(f"\nBasado en un análisis multifactorial (40% Rendimiento, 40% Sharpe, 20% Drawdown):")
+        print(f"\n🎯 VALOR TSL ÓPTIMO RECOMENDADO: {mejor_compuesto['TSL']}")
+        print(f"\n   Justificación:")
+        print(f"   • Rendimiento Total: {mejor_compuesto['Rendimiento_Total']:.2f}%")
+        print(f"   • Sharpe Ratio: {mejor_compuesto['Sharpe_Ratio']:.3f}")
+        print(f"   • Max Drawdown: {mejor_compuesto['Max_Drawdown']:.2f}%")
+        print(f"   • Volatilidad Anualizada: {mejor_compuesto['Volatilidad']:.2f}%")
+        print(f"   • Score Compuesto: {mejor_compuesto['Score_Compuesto']:.4f}")
+        
+        # Análisis adicional
+        valor_baseline = 0.10
+        resultado_baseline = df_resultados[df_resultados['TSL_decimal'] == valor_baseline].iloc[0]
+        mejora_vs_baseline = mejor_compuesto['Rendimiento_Total'] - resultado_baseline['Rendimiento_Total']
+        
+        print(f"\n📈 COMPARACIÓN vs BASELINE (TSL 10%):")
+        print(f"   • Baseline (TSL 10%): {resultado_baseline['Rendimiento_Total']:.2f}%")
+        print(f"   • Óptimo (TSL {mejor_compuesto['TSL']}): {mejor_compuesto['Rendimiento_Total']:.2f}%")
+        print(f"   • Mejora: {mejora_vs_baseline:+.2f}pp")
+        
+        if mejora_vs_baseline > 0:
+            print(f"   • [SUCCESS] El TSL óptimo mejora el rendimiento baseline")
+        else:
+            print(f"   • [INFO] El baseline ya es competitivo")
         
         # ====================================================================
         # RESUMEN FINAL
         # ====================================================================
-        print("\n" + "=" * 60)
-        print("*** PIPELINE BZ ALPHA COMPLETADO ***")
-        print("=" * 60)
+        print("\n" + "=" * 80)
+        print("*** PIPELINE DE OPTIMIZACIÓN TSL COMPLETADO ***")
+        print("=" * 80)
         
-        print("[SUCCESS] Todos los componentes funcionan correctamente:")
-        print("   * [OK] Descarga directa de datos (sin requests_cache)")
-        print("   * [OK] Barrera de protección para MultiIndex")
-        print("   * [OK] Características técnicas optimizadas (9 features)")
-        print("   * [OK] Optimización de Hiperparámetros con GridSearchCV")
-        print("   * [OK] Análisis de Importancia de Características")
-        print("   * [OK] Walk-Forward Analysis con parámetros optimizados")
-        print("   * [OK] CORRECCIÓN CRÍTICA #2: Look-Ahead Bias corregido")
-        print("   * [OK] CORRECCIÓN CRÍTICA #3: Simulación realista sin .clip()")
-        print("   * [OK] Visualización profesional")
+        print(f"\n[SUCCESS] Optimización completada exitosamente:")
+        print(f"   * [OK] {len(tsl_a_probar)} valores de TSL probados")
+        print(f"   * [OK] Mejor rendimiento encontrado: {mejor_rendimiento['Rendimiento_Total']:.2f}% (TSL {mejor_rendimiento['TSL']})")
+        print(f"   * [OK] Mejor Sharpe Ratio: {mejor_sharpe['Sharpe_Ratio']:.3f} (TSL {mejor_sharpe['TSL']})")
+        print(f"   * [OK] TSL óptimo recomendado: {mejor_compuesto['TSL']}")
         
-        print(f"\n[PERFORMANCE] Resultados Finales:")
-        print(f"   * BZ Alpha Strategy: {rendimiento_bz_alpha:.2f}%")
-        print(f"   * Buy & Hold Benchmark: {rendimiento_buy_hold:.2f}%")
-        
-        if rendimiento_bz_alpha > rendimiento_buy_hold:
-            diferencia = rendimiento_bz_alpha - rendimiento_buy_hold
-            print(f"   * [SUCCESS] Estrategia supera benchmark por {diferencia:.2f}pp")
-            print(f"   * [STATUS] Sistema validado para trading algorítmico")
-        else:
-            diferencia = rendimiento_buy_hold - rendimiento_bz_alpha
-            print(f"   * [INSIGHT] Benchmark supera estrategia por {diferencia:.2f}pp")
-            print(f"   * [STATUS] Resultados realistas - optimización requerida")
-        
-        print(f"\n[READY] Sistema BZ Alpha operativo y libre de bugs críticos")
-        print(f"[FILES] Gráficos guardados en: charts/")
+        print(f"\n[FILES] Gráficos guardados en: charts/")
+        print(f"[READY] Sistema BZ Alpha optimizado y listo para producción")
         
     except Exception as e:
         print(f"\n[CRITICAL] ERROR CRÍTICO EN EL PIPELINE: {str(e)}")
