@@ -25,6 +25,10 @@ import pandas as pd
 import pandas_ta as ta
 from typing import Optional
 from src.config import TARGET
+from src.logger_config import get_logger
+
+# Obtener logger configurado
+logger = get_logger()
 
 
 def crear_caracteristicas(datos: pd.DataFrame) -> Optional[pd.DataFrame]:
@@ -38,7 +42,7 @@ def crear_caracteristicas(datos: pd.DataFrame) -> Optional[pd.DataFrame]:
         DataFrame con características técnicas añadidas
     """
     try:
-        print("[FEATURES] Creando características técnicas...")
+        logger.info("[FEATURES] Creando características técnicas...")
         
         # Crear una copia para no modificar los datos originales
         df = datos.copy()
@@ -123,20 +127,20 @@ def crear_caracteristicas(datos: pd.DataFrame) -> Optional[pd.DataFrame]:
         # Eliminar filas con valores nulos (especialmente al inicio por los indicadores)
         df_limpio = df.dropna()
         
-        print(f"[SUCCESS] Características creadas: {len(df_limpio)} registros")
-        print(f"[INFO] Características disponibles: {list(df_limpio.columns)}")
+        logger.info(f"[SUCCESS] Características creadas: {len(df_limpio)} registros")
+        logger.info(f"[INFO] Características disponibles: {list(df_limpio.columns)}")
         
         # Verificar que tenemos las características requeridas
         from src.config import FEATURES
         caracteristicas_faltantes = [feat for feat in FEATURES if feat not in df_limpio.columns]
         
         if caracteristicas_faltantes:
-            print(f"[WARNING] Características faltantes: {caracteristicas_faltantes}")
+            logger.warning(f"[WARNING] Características faltantes: {caracteristicas_faltantes}")
         else:
-            print(f"[SUCCESS] Todas las características requeridas están presentes")
+            logger.info("[SUCCESS] Todas las características requeridas están presentes")
         
         return df_limpio
         
     except Exception as e:
-        print(f"[ERROR] Error creando características: {str(e)}")
+        logger.error(f"[ERROR] Error creando características: {str(e)}")
         return None

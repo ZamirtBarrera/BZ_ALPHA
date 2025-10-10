@@ -25,6 +25,10 @@ import os
 
 from typing import Dict
 from src.config import TRAIN_WINDOW_SIZE, TEST_WINDOW_SIZE, COSTOS_TRANSACCION, MODELO_A_USAR, TRAILING_STOP_PCT
+from src.logger_config import get_logger
+
+# Obtener logger configurado
+logger = get_logger()
 
 # Constante para capital inicial
 CAPITAL_INICIAL = 10000
@@ -57,7 +61,7 @@ def calcular_metricas_rendimiento(retornos: pd.Series) -> dict:
             'max_drawdown': max_drawdown
         }
     except Exception as e:
-        print(f"[ERROR] Error calculando métricas: {str(e)}")
+        logger.error(f"[ERROR] Error calculando métricas: {str(e)}")
         return {
             'rendimiento_total': 0.0,
             'rendimiento_acum': pd.Series([1.0]),
@@ -72,35 +76,35 @@ def mostrar_reporte_backtesting(metricas_bz: dict, metricas_bh: dict) -> None:
     Muestra el reporte de backtesting con métricas comparativas.
     """
     try:
-        print("\n" + "=" * 70)
-        print("REPORTE DE BACKTESTING - BZ ALPHA vs BUY & HOLD")
-        print("=" * 70)
+        logger.info("\n" + "=" * 70)
+        logger.info("REPORTE DE BACKTESTING - BZ ALPHA vs BUY & HOLD")
+        logger.info("=" * 70)
         
-        print(f"\n📊 RENDIMIENTO TOTAL:")
-        print(f"   BZ Alpha Strategy: {metricas_bz['rendimiento_total']:.2f}%")
-        print(f"   Buy & Hold:        {metricas_bh['rendimiento_total']:.2f}%")
+        logger.info("\n📊 RENDIMIENTO TOTAL:")
+        logger.info(f"   BZ Alpha Strategy: {metricas_bz['rendimiento_total']:.2f}%")
+        logger.info(f"   Buy & Hold:        {metricas_bh['rendimiento_total']:.2f}%")
         
         diferencia = metricas_bz['rendimiento_total'] - metricas_bh['rendimiento_total']
-        print(f"   Diferencia:        {diferencia:+.2f}pp")
+        logger.info(f"   Diferencia:        {diferencia:+.2f}pp")
         
-        print(f"\n📈 MÉTRICAS DE RIESGO:")
-        print(f"   Volatilidad BZ Alpha: {metricas_bz['volatilidad']:.2f}%")
-        print(f"   Volatilidad Buy&Hold: {metricas_bh['volatilidad']:.2f}%")
-        print(f"   Sharpe BZ Alpha:      {metricas_bz['sharpe_ratio']:.3f}")
-        print(f"   Sharpe Buy&Hold:      {metricas_bh['sharpe_ratio']:.3f}")
-        print(f"   Max Drawdown BZ Alpha: {metricas_bz['max_drawdown']:.2f}%")
-        print(f"   Max Drawdown Buy&Hold: {metricas_bh['max_drawdown']:.2f}%")
+        logger.info("\n📈 MÉTRICAS DE RIESGO:")
+        logger.info(f"   Volatilidad BZ Alpha: {metricas_bz['volatilidad']:.2f}%")
+        logger.info(f"   Volatilidad Buy&Hold: {metricas_bh['volatilidad']:.2f}%")
+        logger.info(f"   Sharpe BZ Alpha:      {metricas_bz['sharpe_ratio']:.3f}")
+        logger.info(f"   Sharpe Buy&Hold:      {metricas_bh['sharpe_ratio']:.3f}")
+        logger.info(f"   Max Drawdown BZ Alpha: {metricas_bz['max_drawdown']:.2f}%")
+        logger.info(f"   Max Drawdown Buy&Hold: {metricas_bh['max_drawdown']:.2f}%")
         
-        print(f"\n🎯 EVALUACIÓN:")
+        logger.info("\n🎯 EVALUACIÓN:")
         if diferencia > 0:
-            print(f"   ✅ BZ Alpha supera Buy & Hold por {diferencia:.2f}pp")
+            logger.info(f"   ✅ BZ Alpha supera Buy & Hold por {diferencia:.2f}pp")
         else:
-            print(f"   ⚠️ Buy & Hold supera BZ Alpha por {abs(diferencia):.2f}pp")
+            logger.info(f"   ⚠️ Buy & Hold supera BZ Alpha por {abs(diferencia):.2f}pp")
             
-        print("=" * 70)
+        logger.info("=" * 70)
         
     except Exception as e:
-        print(f"[ERROR] Error mostrando reporte: {str(e)}")
+        logger.error(f"[ERROR] Error mostrando reporte: {str(e)}")
 
 
 def generar_grafico_backtesting(equity_bz: pd.Series, equity_bh: pd.Series, 
@@ -150,10 +154,10 @@ def generar_grafico_backtesting(equity_bz: pd.Series, equity_bh: pd.Series,
         plt.savefig(filename, dpi=300, bbox_inches='tight')
         plt.close()
         
-        print(f"[CHART] Gráfico final guardado: {filename}")
+        logger.info(f"[CHART] Gráfico final guardado: {filename}")
         
     except Exception as e:
-        print(f"[ERROR] Error generando gráfico: {str(e)}")
+        logger.error(f"[ERROR] Error generando gráfico: {str(e)}")
 
 
 def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame, 
@@ -169,8 +173,8 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
         Serie consolidada con todas las predicciones out-of-sample
     """
     try:
-        print("[WFA] Iniciando Walk-Forward Analysis...")
-        print(f"[WFA] Modelo seleccionado: {MODELO_A_USAR}")
+        logger.info("[WFA] Iniciando Walk-Forward Analysis...")
+        logger.info(f"[WFA] Modelo seleccionado: {MODELO_A_USAR}")
         
         # Lista para almacenar todas las predicciones
         todas_predicciones = []
@@ -180,9 +184,9 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
         fecha_inicio = fechas[0]
         fecha_fin = fechas[-1]
         
-        print(f"[WFA] Período total: {fecha_inicio.date()} a {fecha_fin.date()}")
-        print(f"[WFA] Ventana entrenamiento: {TRAIN_WINDOW_SIZE} días")
-        print(f"[WFA] Ventana prueba: {TEST_WINDOW_SIZE} días")
+        logger.info(f"[WFA] Período total: {fecha_inicio.date()} a {fecha_fin.date()}")
+        logger.info(f"[WFA] Ventana entrenamiento: {TRAIN_WINDOW_SIZE} días")
+        logger.info(f"[WFA] Ventana prueba: {TEST_WINDOW_SIZE} días")
         
         # Calcular fecha de inicio para Walk-Forward (necesitamos datos suficientes para entrenar)
         fecha_inicio_wfa = fecha_inicio + timedelta(days=TRAIN_WINDOW_SIZE)
@@ -191,7 +195,7 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
         fecha_actual = fecha_inicio_wfa
         
         while fecha_actual <= fecha_fin - timedelta(days=TEST_WINDOW_SIZE):
-            print(f"\n[WFA] === VENTANA {ventana_actual} ===")
+            logger.info(f"\n[WFA] === VENTANA {ventana_actual} ===")
             
             # Definir período de entrenamiento
             fecha_fin_train = fecha_actual
@@ -205,8 +209,8 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
             if fecha_fin_test > fecha_fin:
                 fecha_fin_test = fecha_fin
             
-            print(f"[WFA] Entrenamiento: {fecha_inicio_train.date()} a {fecha_fin_train.date()}")
-            print(f"[WFA] Prueba: {fecha_inicio_test.date()} a {fecha_fin_test.date()}")
+            logger.info(f"[WFA] Entrenamiento: {fecha_inicio_train.date()} a {fecha_fin_train.date()}")
+            logger.info(f"[WFA] Prueba: {fecha_inicio_test.date()} a {fecha_fin_test.date()}")
             
             # Entrenar modelo para esta ventana según configuración
             if MODELO_A_USAR == 'XGBoost':
@@ -225,7 +229,7 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
                 )
             
             if modelo is None:
-                print(f"[WFA] Error entrenando modelo en ventana {ventana_actual}")
+                logger.error(f"[WFA] Error entrenando modelo en ventana {ventana_actual}")
                 fecha_actual += timedelta(days=TEST_WINDOW_SIZE)
                 ventana_actual += 1
                 continue
@@ -240,9 +244,9 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
             
             if predicciones_ventana is not None and len(predicciones_ventana) > 0:
                 todas_predicciones.append(predicciones_ventana)
-                print(f"[WFA] Predicciones generadas: {len(predicciones_ventana)}")
+                logger.info(f"[WFA] Predicciones generadas: {len(predicciones_ventana)}")
             else:
-                print(f"[WFA] No se generaron predicciones para ventana {ventana_actual}")
+                logger.warning(f"[WFA] No se generaron predicciones para ventana {ventana_actual}")
             
             # Avanzar a la siguiente ventana
             fecha_actual += timedelta(days=TEST_WINDOW_SIZE)
@@ -250,20 +254,20 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
         
         # Consolidar todas las predicciones
         if not todas_predicciones:
-            print("[WFA] No se generaron predicciones")
+            logger.error("[WFA] No se generaron predicciones")
             return None
         
         predicciones_consolidadas = pd.concat(todas_predicciones)
         predicciones_consolidadas = predicciones_consolidadas.sort_index()
         
-        print(f"\n[WFA] Walk-Forward Analysis completado")
-        print(f"[WFA] Total predicciones out-of-sample: {len(predicciones_consolidadas)}")
-        print(f"[WFA] Período predicciones: {predicciones_consolidadas.index[0].date()} a {predicciones_consolidadas.index[-1].date()}")
+        logger.info("\n[WFA] Walk-Forward Analysis completado")
+        logger.info(f"[WFA] Total predicciones out-of-sample: {len(predicciones_consolidadas)}")
+        logger.info(f"[WFA] Período predicciones: {predicciones_consolidadas.index[0].date()} a {predicciones_consolidadas.index[-1].date()}")
         
         return predicciones_consolidadas
         
     except Exception as e:
-        print(f"[ERROR] Error en Walk-Forward Analysis: {str(e)}")
+        logger.error(f"[ERROR] Error en Walk-Forward Analysis: {str(e)}")
         return None
         
 
@@ -289,9 +293,9 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
     # Usar el valor personalizado o el por defecto
     tsl_a_usar = tsl_valor if tsl_valor is not None else TRAILING_STOP_PCT
     
-    print("\n" + "=" * 70)
-    print(f"[BACKTEST] EJECUTANDO SIMULACIÓN FINAL CON TRAILING STOP ({tsl_a_usar:.0%})")
-    print("=" * 70)
+    logger.info("\n" + "=" * 70)
+    logger.info(f"[BACKTEST] EJECUTANDO SIMULACIÓN FINAL CON TRAILING STOP ({tsl_a_usar:.0%})")
+    logger.info("=" * 70)
 
     try:
         backtest_df = datos_completos.loc[predicciones.index].copy()
@@ -351,9 +355,9 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
         return metricas_bz['rendimiento_total'], metricas_bh['rendimiento_total'], metricas_bz
 
     except Exception as e:
-        print(f"[ERROR] Error durante backtesting: {str(e)}")
+        logger.error(f"[ERROR] Error durante backtesting: {str(e)}")
         import traceback
-        traceback.print_exc()
+        logger.error(traceback.format_exc())
         return 0.0, 0.0, {}
     # <--- FIN DEL BLOQUE DE REEMPLAZO --->
 
@@ -408,7 +412,7 @@ def crear_grafico_backtest(datos: pd.DataFrame, capital_bz: list, capital_bh: li
         plt.savefig(filename, dpi=300, bbox_inches='tight')
         plt.close()
         
-        print(f"[CHART] Gráfico guardado: {filename}")
+        logger.info(f"[CHART] Gráfico guardado: {filename}")
         
     except Exception as e:
-        print(f"[ERROR] Error creando gráfico: {str(e)}")
+        logger.error(f"[ERROR] Error creando gráfico: {str(e)}")

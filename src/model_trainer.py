@@ -11,6 +11,10 @@ from sklearn.metrics import accuracy_score, classification_report
 from typing import Optional, Tuple, Dict, List, Union
 import xgboost as xgb
 from src.config import FEATURES, TARGET
+from src.logger_config import get_logger
+
+# Obtener logger configurado
+logger = get_logger()
 
 
 def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_fin_train: str,
@@ -32,7 +36,7 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         datos_train = datos.loc[fecha_inicio_train:fecha_fin_train].copy()
         
         if len(datos_train) < 50:  # Mínimo de datos para entrenar
-            print(f"[WARNING] Pocos datos para entrenar: {len(datos_train)} registros")
+            logger.warning(f"[WARNING] Pocos datos para entrenar: {len(datos_train)} registros")
             return None
         
         # Preparar características y target
@@ -41,13 +45,13 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         
         # Verificar que no hay valores nulos
         if X_train.isnull().any().any() or y_train.isnull().any():
-            print("[WARNING] Valores nulos detectados, eliminando...")
+            logger.warning("[WARNING] Valores nulos detectados, eliminando...")
             mask = ~(X_train.isnull().any(axis=1) | y_train.isnull())
             X_train = X_train[mask]
             y_train = y_train[mask]
         
         if len(X_train) == 0:
-            print("[ERROR] No hay datos válidos para entrenar")
+            logger.error("[ERROR] No hay datos válidos para entrenar")
             return None
         
         # Crear y entrenar el modelo XGBoost
@@ -67,13 +71,13 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         y_pred_train = modelo.predict(X_train)
         accuracy_train = accuracy_score(y_train, y_pred_train)
         
-        print(f"[MODEL] XGBoost entrenado con {len(X_train)} muestras")
-        print(f"[MODEL] Accuracy en entrenamiento: {accuracy_train:.4f}")
+        logger.info(f"[MODEL] XGBoost entrenado con {len(X_train)} muestras")
+        logger.info(f"[MODEL] Accuracy en entrenamiento: {accuracy_train:.4f}")
         
         return modelo
         
     except Exception as e:
-        print(f"[ERROR] Error entrenando modelo XGBoost: {str(e)}")
+        logger.error(f"[ERROR] Error entrenando modelo XGBoost: {str(e)}")
         return None
 
 
@@ -105,7 +109,7 @@ def analizar_importancia_features(modelo: Union[RandomForestClassifier, xgb.XGBC
         return df_importancia
         
     except Exception as e:
-        print(f"[ERROR] Error analizando importancia: {str(e)}")
+        logger.error(f"[ERROR] Error analizando importancia: {str(e)}")
         return pd.DataFrame()
 
 
@@ -121,9 +125,9 @@ def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict) -> Dict:
         Diccionario con los mejores hiperparámetros encontrados
     """
     try:
-        print("\n[OPTIM] ===================================")
-        print("[OPTIM] INICIANDO OPTIMIZACIÓN DE HIPERPARÁMETROS")
-        print("[OPTIM] ===================================")
+        logger.info("\n[OPTIM] ===================================")
+        logger.info("[OPTIM] INICIANDO OPTIMIZACIÓN DE HIPERPARÁMETROS")
+        logger.info("[OPTIM] ===================================")
         
         # Preparar datos
         X = datos[FEATURES].copy()
@@ -134,10 +138,10 @@ def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict) -> Dict:
         X = X[mask]
         y = y[mask]
         
-        print(f"[OPTIM] Tamaño del conjunto de optimización: {len(X)} muestras")
-        print(f"[OPTIM] Distribución de clases:")
-        print(f"        - Clase 0 (No comprar): {(y == 0).sum()} ({(y == 0).sum()/len(y)*100:.1f}%)")
-        print(f"        - Clase 1 (Comprar): {(y == 1).sum()} ({(y == 1).sum()/len(y)*100:.1f}%)")
+        logger.info(f"[OPTIM] Tamaño del conjunto de optimización: {len(X)} muestras")
+        logger.info("[OPTIM] Distribución de clases:")
+        logger.info(f"        - Clase 0 (No comprar): {(y == 0).sum()} ({(y == 0).sum()/len(y)*100:.1f}%)")
+        logger.info(f"        - Clase 1 (Comprar): {(y == 1).sum()} ({(y == 1).sum()/len(y)*100:.1f}%)")
         
         # Configurar GridSearchCV con TimeSeriesSplit
         # TimeSeriesSplit respeta el orden temporal de los datos
@@ -150,21 +154,21 @@ def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict) -> Dict:
             class_weight='balanced'
         )
         
-        print(f"\n[OPTIM] Configuración de la búsqueda:")
-        print(f"        - Método: GridSearchCV")
-        print(f"        - Validación: TimeSeriesSplit (3 splits)")
-        print(f"        - Métrica: Accuracy")
-        print(f"        - Parámetros a optimizar:")
+        logger.info("\n[OPTIM] Configuración de la búsqueda:")
+        logger.info("        - Método: GridSearchCV")
+        logger.info("        - Validación: TimeSeriesSplit (3 splits)")
+        logger.info("        - Métrica: Accuracy")
+        logger.info("        - Parámetros a optimizar:")
         for param, values in param_grid.items():
-            print(f"          * {param}: {values}")
+            logger.info(f"          * {param}: {values}")
         
         # Calcular número total de combinaciones
         total_combinaciones = 1
         for values in param_grid.values():
             total_combinaciones *= len(values)
         
-        print(f"\n[OPTIM] Total de combinaciones a probar: {total_combinaciones}")
-        print(f"[OPTIM] Esto puede tomar varios minutos...")
+        logger.info(f"\n[OPTIM] Total de combinaciones a probar: {total_combinaciones}")
+        logger.info("[OPTIM] Esto puede tomar varios minutos...")
         
         # Ejecutar búsqueda
         grid_search = GridSearchCV(
@@ -183,28 +187,28 @@ def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict) -> Dict:
         best_params = grid_search.best_params_
         best_score = grid_search.best_score_
         
-        print(f"\n[OPTIM] ===================================")
-        print(f"[OPTIM] OPTIMIZACIÓN COMPLETADA")
-        print(f"[OPTIM] ===================================")
-        print(f"[OPTIM] Mejores hiperparámetros encontrados:")
+        logger.info("\n[OPTIM] ===================================")
+        logger.info("[OPTIM] OPTIMIZACIÓN COMPLETADA")
+        logger.info("[OPTIM] ===================================")
+        logger.info("[OPTIM] Mejores hiperparámetros encontrados:")
         for param, value in best_params.items():
-            print(f"        - {param}: {value}")
-        print(f"[OPTIM] Mejor accuracy (CV): {best_score:.4f}")
+            logger.info(f"        - {param}: {value}")
+        logger.info(f"[OPTIM] Mejor accuracy (CV): {best_score:.4f}")
         
         # Mostrar top 5 mejores configuraciones
-        print(f"\n[OPTIM] Top 5 mejores configuraciones:")
+        logger.info("\n[OPTIM] Top 5 mejores configuraciones:")
         results_df = pd.DataFrame(grid_search.cv_results_)
         top5 = results_df.nsmallest(5, 'rank_test_score')[['params', 'mean_test_score', 'std_test_score']]
         for idx, row in top5.iterrows():
-            print(f"        {row['rank_test_score']}. Score: {row['mean_test_score']:.4f} (+/- {row['std_test_score']:.4f})")
-            print(f"           Params: {row['params']}")
+            logger.info(f"        {row['rank_test_score']}. Score: {row['mean_test_score']:.4f} (+/- {row['std_test_score']:.4f})")
+            logger.info(f"           Params: {row['params']}")
         
         return best_params
         
     except Exception as e:
-        print(f"[ERROR] Error en optimización de hiperparámetros: {str(e)}")
+        logger.error(f"[ERROR] Error en optimización de hiperparámetros: {str(e)}")
         import traceback
-        traceback.print_exc()
+        logger.error(traceback.format_exc())
         # Devolver parámetros por defecto en caso de error
         return {
             'n_estimators': 100,
@@ -233,7 +237,7 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         datos_train = datos.loc[fecha_inicio_train:fecha_fin_train].copy()
         
         if len(datos_train) < 50:  # Mínimo de datos para entrenar
-            print(f"[WARNING] Pocos datos para entrenar: {len(datos_train)} registros")
+            logger.warning(f"[WARNING] Pocos datos para entrenar: {len(datos_train)} registros")
             return None
         
         # Preparar características y target
@@ -242,13 +246,13 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         
         # Verificar que no hay valores nulos
         if X_train.isnull().any().any() or y_train.isnull().any():
-            print("[WARNING] Valores nulos detectados, eliminando...")
+            logger.warning("[WARNING] Valores nulos detectados, eliminando...")
             mask = ~(X_train.isnull().any(axis=1) | y_train.isnull())
             X_train = X_train[mask]
             y_train = y_train[mask]
         
         if len(X_train) == 0:
-            print("[ERROR] No hay datos válidos para entrenar")
+            logger.error("[ERROR] No hay datos válidos para entrenar")
             return None
         
         # Usar parámetros optimizados si están disponibles, sino usar valores por defecto
@@ -280,13 +284,13 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         y_pred_train = modelo.predict(X_train)
         accuracy_train = accuracy_score(y_train, y_pred_train)
         
-        print(f"[MODEL] Modelo entrenado con {len(X_train)} muestras")
-        print(f"[MODEL] Accuracy en entrenamiento: {accuracy_train:.4f}")
+        logger.info(f"[MODEL] Modelo entrenado con {len(X_train)} muestras")
+        logger.info(f"[MODEL] Accuracy en entrenamiento: {accuracy_train:.4f}")
         
         return modelo
         
     except Exception as e:
-        print(f"[ERROR] Error entrenando modelo: {str(e)}")
+        logger.error(f"[ERROR] Error entrenando modelo: {str(e)}")
         return None
 
 
@@ -309,7 +313,7 @@ def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], d
         datos_test = datos.loc[fecha_inicio_test:fecha_fin_test].copy()
         
         if len(datos_test) == 0:
-            print(f"[WARNING] No hay datos para el período {fecha_inicio_test} a {fecha_fin_test}")
+            logger.warning(f"[WARNING] No hay datos para el período {fecha_inicio_test} a {fecha_fin_test}")
             return None
         
         # Preparar características
@@ -317,7 +321,7 @@ def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], d
         
         # Verificar que no hay valores nulos
         if X_test.isnull().any().any():
-            print("[WARNING] Valores nulos en datos de prueba, rellenando con 0")
+            logger.warning("[WARNING] Valores nulos en datos de prueba, rellenando con 0")
             X_test = X_test.fillna(0)
         
         # Realizar predicciones binarias
@@ -326,10 +330,10 @@ def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], d
         # Crear serie con las predicciones
         serie_predicciones = pd.Series(predicciones, index=datos_test.index, name='Prediccion')
         
-        print(f"[PREDICT] Predicciones generadas: {len(serie_predicciones)} registros")
+        logger.info(f"[PREDICT] Predicciones generadas: {len(serie_predicciones)} registros")
         
         return serie_predicciones
         
     except Exception as e:
-        print(f"[ERROR] Error realizando predicciones: {str(e)}")
+        logger.error(f"[ERROR] Error realizando predicciones: {str(e)}")
         return None
