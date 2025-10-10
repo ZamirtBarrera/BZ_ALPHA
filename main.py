@@ -36,6 +36,7 @@ from src.model_trainer import (
 )
 from src.backtester import ejecutar_walk_forward_analysis, ejecutar_backtesting
 from src.config import FEATURES, MODELO_A_USAR
+from src.broker_connection import AlpacaConnection
 
 # Inicializar logger global
 logger = setup_logging()
@@ -449,19 +450,260 @@ def ejecutar_pipeline_backtest() -> None:
         raise
 
 
+def ejecutar_bot_en_vivo() -> None:
+    """
+    Ejecuta el bot en modo trading en vivo (paper trading).
+    
+    Este modo carga el modelo pre-entrenado y toma decisiones de trading
+    en tiempo real basándose en los datos actuales del mercado.
+    
+    FLUJO:
+    1. Envía notificación de inicio
+    2. Carga el modelo entrenado
+    3. Conecta con Alpaca (paper trading)
+    4. Obtiene datos actuales del mercado
+    5. Genera características técnicas
+    6. Hace predicción con el modelo
+    7. Registra y notifica la decisión
+    """
+    logger.info("=" * 80)
+    logger.info("*** BZ ALPHA v1.2 - MODO TRADING EN VIVO (PAPER) ***")
+    logger.info("=" * 80)
+    
+    # ========================================================================
+    # NOTIFICACIÓN: INICIO DE EJECUCIÓN EN VIVO
+    # ========================================================================
+    from src.notifications import enviar_mensaje_telegram
+    enviar_mensaje_telegram(
+        f"🤖 *BZ Alpha v1.2 - Bot en Vivo*\n\n"
+        f"📊 *Activo:* {TICKER}\n"
+        f"⚙️ *Modo:* Paper Trading\n"
+        f"🕐 *Hora:* {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+        f"_Analizando mercado para generar señal de trading..._"
+    )
+    
+    try:
+        # ====================================================================
+        # PASO 1: CARGAR MODELO PRE-ENTRENADO
+        # ====================================================================
+        logger.info("\n" + "=" * 80)
+        logger.info("[PASO 1] CARGANDO MODELO PRE-ENTRENADO")
+        logger.info("=" * 80)
+        
+        ruta_modelo = 'models/bz_alpha_model.joblib'
+        modelo = cargar_modelo(ruta_modelo)
+        
+        if modelo is None:
+            logger.error("[ERROR] No se pudo cargar el modelo")
+            logger.error("[ERROR] Ejecute primero el pipeline de backtest para entrenar el modelo")
+            enviar_mensaje_telegram(
+                f"🚨 *BZ Alpha - Error*\n\n"
+                f"❌ No se pudo cargar el modelo.\n"
+                f"Ejecute primero el backtest para entrenar el modelo."
+            )
+            return
+        
+        logger.info("[SUCCESS] ✅ Modelo cargado correctamente")
+        
+        # ====================================================================
+        # PASO 2: CONECTAR CON ALPACA (PAPER TRADING)
+        # ====================================================================
+        logger.info("\n" + "=" * 80)
+        logger.info("[PASO 2] CONECTANDO CON ALPACA (PAPER TRADING)")
+        logger.info("=" * 80)
+        
+        alpaca = AlpacaConnection(paper=True)
+        
+        if not alpaca.esta_conectado():
+            logger.error("[ERROR] No se pudo conectar con Alpaca")
+            logger.error("[ERROR] Verifique las credenciales APCA_API_KEY_ID y APCA_API_SECRET_KEY")
+            enviar_mensaje_telegram(
+                f"🚨 *BZ Alpha - Error de Conexión*\n\n"
+                f"❌ No se pudo conectar con Alpaca.\n"
+                f"Verifique sus credenciales."
+            )
+            return
+        
+        logger.info("[SUCCESS] ✅ Conectado con Alpaca")
+        
+        # ====================================================================
+        # PASO 3: OBTENER INFORMACIÓN DE LA CUENTA
+        # ====================================================================
+        logger.info("\n" + "=" * 80)
+        logger.info("[PASO 3] INFORMACIÓN DE LA CUENTA")
+        logger.info("=" * 80)
+        
+        info_cuenta = alpaca.obtener_informacion_cuenta()
+        if info_cuenta:
+            logger.info(f"[CUENTA] Efectivo disponible: ${info_cuenta['cash']:,.2f}")
+            logger.info(f"[CUENTA] Poder de compra: ${info_cuenta['buying_power']:,.2f}")
+            logger.info(f"[CUENTA] Valor del portfolio: ${info_cuenta['portfolio_value']:,.2f}")
+        
+        # ====================================================================
+        # PASO 4: OBTENER PRECIO ACTUAL DEL MERCADO
+        # ====================================================================
+        logger.info("\n" + "=" * 80)
+        logger.info("[PASO 4] OBTENIENDO DATOS DEL MERCADO")
+        logger.info("=" * 80)
+        
+        precio_actual = alpaca.obtener_ultimo_precio(TICKER)
+        
+        if precio_actual is None:
+            logger.error(f"[ERROR] No se pudo obtener el precio de {TICKER}")
+            enviar_mensaje_telegram(
+                f"🚨 *BZ Alpha - Error*\n\n"
+                f"❌ No se pudo obtener el precio de {TICKER}."
+            )
+            return
+        
+        logger.info(f"[MERCADO] Precio actual de {TICKER}: ${precio_actual:,.2f}")
+        
+        # ====================================================================
+        # PASO 5: OBTENER DATOS HISTÓRICOS RECIENTES
+        # ====================================================================
+        logger.info("\n" + "=" * 80)
+        logger.info("[PASO 5] DESCARGANDO DATOS HISTÓRICOS RECIENTES")
+        logger.info("=" * 80)
+        
+        # Para generar características, necesitamos datos históricos
+        # Descargaremos los últimos 365 días para tener suficiente historia
+        from datetime import datetime, timedelta
+        fecha_fin = datetime.now().strftime('%Y-%m-%d')
+        fecha_inicio = (datetime.now() - timedelta(days=365)).strftime('%Y-%m-%d')
+        
+        logger.info(f"[DATA] Descargando {TICKER} desde {fecha_inicio} hasta {fecha_fin}")
+        
+        datos_recientes = descargar_datos(TICKER, fecha_inicio, fecha_fin)
+        
+        if datos_recientes is None or datos_recientes.empty:
+            logger.error("[ERROR] No se pudieron obtener datos históricos")
+            return
+        
+        logger.info(f"[DATA] ✅ {len(datos_recientes)} días de datos obtenidos")
+        
+        # ====================================================================
+        # PASO 6: GENERAR CARACTERÍSTICAS TÉCNICAS
+        # ====================================================================
+        logger.info("\n" + "=" * 80)
+        logger.info("[PASO 6] GENERANDO CARACTERÍSTICAS TÉCNICAS")
+        logger.info("=" * 80)
+        
+        datos_con_features = crear_caracteristicas(datos_recientes)
+        
+        if datos_con_features is None or datos_con_features.empty:
+            logger.error("[ERROR] No se pudieron generar características")
+            return
+        
+        # Obtener las características del último día disponible
+        ultimas_features = datos_con_features[FEATURES].iloc[-1:].copy()
+        
+        logger.info("[FEATURES] ✅ Características generadas para el último día")
+        logger.info(f"[FEATURES] Fecha de las features: {datos_con_features.index[-1].date()}")
+        
+        # Mostrar valores de las características
+        logger.info("[FEATURES] Valores de las características:")
+        for feature in FEATURES:
+            valor = ultimas_features[feature].values[0]
+            logger.info(f"           - {feature}: {valor:.4f}")
+        
+        # ====================================================================
+        # PASO 7: HACER PREDICCIÓN CON EL MODELO
+        # ====================================================================
+        logger.info("\n" + "=" * 80)
+        logger.info("[PASO 7] GENERANDO PREDICCIÓN")
+        logger.info("=" * 80)
+        
+        prediccion = modelo.predict(ultimas_features)[0]
+        
+        # Obtener probabilidades si el modelo lo soporta
+        try:
+            probabilidades = modelo.predict_proba(ultimas_features)[0]
+            prob_vender = probabilidades[0]
+            prob_comprar = probabilidades[1]
+            logger.info(f"[PREDICCIÓN] Probabilidad de VENDER/MANTENER: {prob_vender:.2%}")
+            logger.info(f"[PREDICCIÓN] Probabilidad de COMPRAR: {prob_comprar:.2%}")
+        except:
+            prob_comprar = None
+        
+        # ====================================================================
+        # PASO 8: INTERPRETAR Y REGISTRAR LA DECISIÓN
+        # ====================================================================
+        logger.info("\n" + "=" * 80)
+        logger.info("[PASO 8] DECISIÓN FINAL")
+        logger.info("=" * 80)
+        
+        if prediccion == 1:
+            decision = "COMPRAR"
+            emoji = "🟢"
+            color = "verde"
+            logger.info(f"{emoji} DECISIÓN: {decision}")
+            logger.info(f"   El modelo predice movimiento ALCISTA para mañana")
+            logger.info(f"   Recomendación: ENTRAR EN POSICIÓN LARGA")
+        else:
+            decision = "MANTENER EFECTIVO"
+            emoji = "🔴"
+            color = "rojo"
+            logger.info(f"{emoji} DECISIÓN: {decision}")
+            logger.info(f"   El modelo NO predice movimiento alcista")
+            logger.info(f"   Recomendación: NO ENTRAR / SALIR DE POSICIÓN")
+        
+        logger.info(f"[DECISIÓN] Precio de referencia: ${precio_actual:,.2f}")
+        
+        # ====================================================================
+        # NOTIFICACIÓN: DECISIÓN FINAL
+        # ====================================================================
+        mensaje_prob = f"📊 *Probabilidad:* {prob_comprar:.1%}" if prob_comprar else ""
+        
+        enviar_mensaje_telegram(
+            f"{emoji} *BZ Alpha - Señal Generada*\n\n"
+            f"📊 *Activo:* {TICKER}\n"
+            f"💰 *Precio Actual:* ${precio_actual:,.2f}\n"
+            f"🎯 *Decisión:* {decision}\n"
+            f"{mensaje_prob}\n\n"
+            f"📅 *Válido para:* Mañana\n"
+            f"🕐 *Generado:* {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+            f"_Nota: Esta es una señal de paper trading para evaluación._"
+        )
+        
+        # ====================================================================
+        # RESUMEN FINAL
+        # ====================================================================
+        logger.info("\n" + "=" * 80)
+        logger.info("*** EJECUCIÓN DEL BOT COMPLETADA ***")
+        logger.info("=" * 80)
+        
+        logger.info(f"[SUCCESS] ✅ Bot ejecutado exitosamente")
+        logger.info(f"[SUCCESS] Decisión registrada: {decision}")
+        logger.info(f"[SUCCESS] Precio de referencia: ${precio_actual:,.2f}")
+        logger.info(f"[INFO] En modo producción real, esta señal se ejecutaría automáticamente")
+        
+    except Exception as e:
+        logger.critical(f"\n[CRITICAL] ERROR CRÍTICO EN BOT EN VIVO: {str(e)}")
+        import traceback
+        logger.error(traceback.format_exc())
+        
+        # Notificar error
+        enviar_mensaje_telegram(
+            f"🚨 *BZ Alpha - Error Crítico*\n\n"
+            f"❌ Error en el bot en vivo\n"
+            f"🔍 Error: {str(e)[:100]}\n\n"
+            f"Revisa los logs para más detalles."
+        )
+        
+        raise
+
+
 def main() -> None:
     """
     Punto de entrada principal del sistema BZ Alpha.
     
     Esta función decide qué pipeline ejecutar:
-    - Backtesting y optimización (por defecto)
-    - Trading en vivo (futuro)
+    - Backtesting y optimización
+    - Trading en vivo (paper trading)
     """
-    # Por ahora, ejecutamos el pipeline de backtesting
-    # En el futuro, aquí se podrá seleccionar entre:
-    # - ejecutar_pipeline_backtest()
-    # - ejecutar_bot_en_vivo()
-    ejecutar_pipeline_backtest()
+    # CAMBIAR ENTRE MODOS:
+    # ejecutar_pipeline_backtest()  # Para entrenar y optimizar
+    ejecutar_bot_en_vivo()          # Para trading en vivo
 
 
 if __name__ == "__main__":

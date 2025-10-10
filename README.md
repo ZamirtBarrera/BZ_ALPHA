@@ -111,21 +111,77 @@ test_notificaciones()
 
 Si todo está configurado correctamente, recibirás un mensaje de prueba en Telegram.
 
+### Configuración de Alpaca (Paper Trading)
+
+El sistema utiliza **Alpaca Markets** como broker para ejecutar operaciones en modo paper trading (simulado). Esto te permite probar el bot sin arriesgar dinero real.
+
+#### Paso 1: Crear Cuenta en Alpaca
+
+1. Ve a **https://alpaca.markets**
+2. Regístrate para una cuenta gratuita
+3. Activa el **Paper Trading** en tu cuenta
+4. Ve a la sección "Paper Trading" en tu dashboard
+
+#### Paso 2: Obtener API Keys
+
+1. En el dashboard de Paper Trading, ve a "API Keys"
+2. Genera un nuevo par de keys (API Key ID y Secret Key)
+3. Guarda ambas keys de forma segura
+
+#### Paso 3: Configurar Variables de Entorno
+
+Añade las siguientes variables a tu archivo `.env`:
+
+```bash
+# .env (añadir estas líneas)
+APCA_API_KEY_ID=tu_api_key_id_aqui
+APCA_API_SECRET_KEY=tu_secret_key_aqui
+```
+
+**⚠️ IMPORTANTE:** 
+- Estas son credenciales de **Paper Trading** (simulado)
+- No uses keys de cuenta real hasta estar 100% seguro
+- Las keys de papel tienen el prefijo `PK` (Paper Key)
+- Nunca compartas tus keys
+- El archivo `.env` está en `.gitignore` y no se subirá a Git
+
+#### Paso 4: Probar la Conexión
+
+Puedes probar que la conexión con Alpaca funciona ejecutando:
+
+```python
+from src.broker_connection import test_conexion_alpaca
+test_conexion_alpaca()
+```
+
+Si todo está configurado correctamente, verás:
+- ✅ Conexión establecida
+- Balance de tu cuenta paper
+- Precio actual de BTC
+
 ### Configuración para Producción (Futuro)
 
-Para ejecutar el bot en modo producción con operaciones reales, necesitarás configurar adicionalmente:
+Para ejecutar el bot en modo producción con operaciones reales, necesitarás:
 
-- API del broker (Alpaca, Binance, etc.)
-- Parámetros de gestión de riesgo
-- Scheduler para ejecución automática
+- ✅ API de Alpaca configurada (ya configurada para paper)
+- [ ] Cambiar a credenciales de cuenta real
+- [ ] Configurar parámetros de gestión de riesgo
+- [ ] Configurar scheduler para ejecución automática
+- [ ] Implementar sistema de gestión de posiciones
 
 Consulta `DEPLOYMENT_CHECKLIST.md` para más detalles.
 
 ## 🚀 Uso
 
-### Ejecutar Backtest Completo
+El sistema tiene dos modos de operación:
+
+### Modo 1: Backtest y Entrenamiento
+
+Ejecuta el pipeline completo de backtesting y entrenamiento:
 
 ```bash
+# En main.py, descomentar:
+# ejecutar_pipeline_backtest()
 python main.py
 ```
 
@@ -139,6 +195,41 @@ Este comando ejecutará:
 7. ✅ Entrenamiento del modelo final
 8. ✅ Guardado del modelo para producción
 9. ✅ Generación de gráficos
+
+**Usa este modo cuando:**
+- Quieras re-entrenar el modelo con nuevos datos
+- Necesites optimizar hiperparámetros
+- Quieras evaluar el rendimiento histórico
+
+### Modo 2: Bot en Vivo (Paper Trading)
+
+Ejecuta el bot en modo trading con el modelo pre-entrenado:
+
+```bash
+# En main.py, descomentar:
+# ejecutar_bot_en_vivo()
+python main.py
+```
+
+Este comando ejecutará:
+1. ✅ Carga el modelo pre-entrenado
+2. ✅ Conecta con Alpaca (paper trading)
+3. ✅ Obtiene precio actual del mercado
+4. ✅ Descarga datos históricos recientes
+5. ✅ Genera características técnicas actualizadas
+6. ✅ Hace predicción con el modelo
+7. ✅ Notifica la decisión por Telegram
+8. ✅ Registra todo en los logs
+
+**Usa este modo cuando:**
+- Quieras obtener señales de trading diarias
+- Estés probando el bot en paper trading
+- Necesites decisiones en tiempo real
+
+**Nota:** Para usar el modo en vivo, primero debes:
+1. Ejecutar el Modo 1 al menos una vez para entrenar el modelo
+2. Configurar las credenciales de Alpaca
+3. Configurar Telegram (opcional pero recomendado)
 
 ### Resultados Generados
 
