@@ -1,16 +1,22 @@
 """
-BZ Alpha - Configuración Global v1.1
+BZ Alpha - Configuración Global v1.2 (EXPERIMENTAL)
 Centraliza todas las constantes y parámetros del proyecto.
 
-VERSIÓN OPTIMIZADA Y VALIDADA
-==============================
-Esta configuración ha sido probada mediante 5 experimentos rigurosos:
-- Estrategia: Long-Only con Walk-Forward Analysis
-- TSL Optimizado: 20% (validado vs 5%, 10%, 15%, 20%)
-- Features: 9 características técnicas óptimas
-- Rendimiento validado: +133.86%
-- Sharpe Ratio: 0.393
-- Max Drawdown: -70.54%
+VERSIÓN EXPERIMENTAL: CONTEXTO DE LARGO PLAZO
+==============================================
+Prueba de hipótesis: ¿Mejora el modelo con visión macro (SMA200)?
+
+Baseline a superar (v1.1):
+- Features: 9 características técnicas
+- TSL: 20%
+- Rendimiento: +133.86%
+- Sharpe: 0.393
+- Max DD: -70.54%
+
+Versión experimental (v1.2):
+- Features: 10 características (9 + Dist_SMA200)
+- TSL: 20%
+- Hipótesis: Capturar mejor las tendencias alcistas macro
 """
 
 from datetime import datetime
@@ -48,7 +54,7 @@ MODELO_A_USAR = 'XGBoost'  # Cambiar a 'RandomForest' para usar Random Forest
 # ============================================================================
 
 # Lista de características para el modelo
-# Versión 2.0 (ÓPTIMA): 9 características balanceadas
+# Versión 2.1 (EXPERIMENTAL): 10 características + Contexto Largo Plazo
 FEATURES = [
     'SMA_20',           # Media móvil simple 20 períodos
     'SMA_50',           # Media móvil simple 50 períodos
@@ -58,7 +64,8 @@ FEATURES = [
     'ADX_14',           # Average Directional Index
     'MACDh_12_26_9',    # MACD Histograma
     'BBP_20_2.0_2.0',   # Bollinger Bands %B (posición relativa)
-    'STOCHk_14_3_3'     # Stochastic Oscillator %K
+    'STOCHk_14_3_3',    # Stochastic Oscillator %K
+    'Dist_SMA200'       # Distancia % al SMA 200 (NUEVO - Tendencia largo plazo)
 ]
 
 # Variable objetivo

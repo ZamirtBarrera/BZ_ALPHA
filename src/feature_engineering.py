@@ -1,10 +1,10 @@
 """
-BZ Alpha - Ingeniería de Características v1.1
+BZ Alpha - Ingeniería de Características v1.2 (EXPERIMENTAL)
 Módulo para crear características técnicas usando pandas-ta.
 
-CONFIGURACIÓN OPTIMIZADA
-========================
-Este módulo genera exactamente 9 características técnicas validadas:
+VERSIÓN EXPERIMENTAL: CONTEXTO DE LARGO PLAZO
+==============================================
+Este módulo genera 10 características (9 óptimas + 1 experimental):
 1. SMA_20: Media móvil simple 20 períodos
 2. SMA_50: Media móvil simple 50 períodos  
 3. Return: Retorno diario
@@ -14,9 +14,11 @@ Este módulo genera exactamente 9 características técnicas validadas:
 7. MACDh_12_26_9: MACD Histograma
 8. BBP_20_2.0_2.0: Bollinger Bands %B
 9. STOCHk_14_3_3: Stochastic Oscillator %K
+10. Dist_SMA200: Distancia % al SMA 200 (NUEVO - Contexto largo plazo)
 
-Estas 9 features han sido validadas para maximizar el rendimiento
-sin sobreajustar el modelo (+133.86% validado).
+Hipótesis: Añadir contexto de tendencia macro (SMA200) puede mejorar
+la captura de grandes movimientos alcistas.
+Baseline a superar: +133.86% (v1.1)
 """
 
 import pandas as pd
@@ -94,6 +96,20 @@ def crear_caracteristicas(datos: pd.DataFrame) -> Optional[pd.DataFrame]:
         if isinstance(stoch_data, pd.DataFrame):
             # Nos interesa la línea %K (STOCHk)
             df['STOCHk_14_3_3'] = stoch_data['STOCHk_14_3_3']
+        
+        # ====================================================================
+        # CONTEXTO DE LARGO PLAZO - SMA 200
+        # ====================================================================
+        # SMA 200: Indicador de tendencia a largo plazo (principal referencia de Wall Street)
+        df['SMA_200'] = ta.sma(df['Close'], length=200)
+        
+        # Distancia porcentual del precio actual vs SMA 200
+        # Valores positivos: precio sobre la tendencia (mercado alcista)
+        # Valores negativos: precio bajo la tendencia (mercado bajista)
+        df['Dist_SMA200'] = ((df['Close'] - df['SMA_200']) / df['SMA_200']) * 100
+        
+        # Eliminar SMA_200 raw (solo necesitamos la distancia porcentual)
+        df.drop(columns=['SMA_200'], inplace=True)
         
         # ====================================================================
         # VARIABLE TARGET
