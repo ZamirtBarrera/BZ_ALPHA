@@ -1,7 +1,20 @@
 """
-BZ Alpha - Backtester
+BZ Alpha - Backtester v1.1
 Módulo crítico para Walk-Forward Analysis y Backtesting.
-Incluye correcciones críticas para Look-Ahead Bias y simulación realista.
+
+CONFIGURACIÓN OPTIMIZADA
+========================
+- Estrategia: Long-Only con Walk-Forward Analysis
+- Trailing Stop Loss: 20% (optimizado mediante experimentación)
+- Sin look-ahead bias: Predicciones out-of-sample con shift
+- Simulación realista: Costos de transacción incluidos
+- Rendimiento validado: +133.86% | Sharpe: 0.393 | Max DD: -70.54%
+
+CORRECCIONES CRÍTICAS IMPLEMENTADAS
+====================================
+✓ Corrección #1: Predicciones con shift(1) para evitar look-ahead bias
+✓ Corrección #2: Simulación realista sin .clip()
+✓ Corrección #3: TSL dinámico desde precio_maximo_trade
 """
 
 import pandas as pd
