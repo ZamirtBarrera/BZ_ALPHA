@@ -14,6 +14,13 @@ import pandas as pd
 # Importar sistema de logging
 from src.logger_config import setup_logging
 
+# Importar sistema de notificaciones
+from src.notifications import (
+    enviar_notificacion_inicio,
+    enviar_notificacion_exito,
+    enviar_notificacion_error
+)
+
 # Importar configuraciones
 from src.config import TICKER, FECHA_INICIO, FECHA_FIN
 
@@ -54,6 +61,11 @@ def ejecutar_pipeline_backtest() -> None:
     logger.info(f"   * Activo: {TICKER}")
     logger.info(f"   * Período: {FECHA_INICIO} a {FECHA_FIN}")
     logger.info("   * Sistema: Walk-Forward Analysis con correcciones críticas")
+    
+    # ========================================================================
+    # NOTIFICACIÓN: INICIO DE EJECUCIÓN
+    # ========================================================================
+    enviar_notificacion_inicio(TICKER, FECHA_INICIO, FECHA_FIN)
     
     try:
         # ====================================================================
@@ -411,12 +423,29 @@ def ejecutar_pipeline_backtest() -> None:
         logger.info("   * Modelo de producción: models/bz_alpha_model.joblib")
         logger.info("\n[READY] ✅ Sistema BZ Alpha optimizado y listo para producción")
         
+        # ====================================================================
+        # NOTIFICACIÓN: FINALIZACIÓN EXITOSA
+        # ====================================================================
+        enviar_notificacion_exito(
+            ticker=TICKER,
+            rendimiento=mejor_rendimiento['Rendimiento_Total'],
+            sharpe=mejor_sharpe['Sharpe_Ratio'],
+            tsl_optimo=mejor_compuesto['TSL']
+        )
+        
     except Exception as e:
         logger.critical(f"\n[CRITICAL] ERROR CRÍTICO EN EL PIPELINE: {str(e)}")
         logger.debug(f"[DEBUG] Tipo de error: {type(e).__name__}")
         import traceback
         logger.debug("[DEBUG] Traceback completo:")
         logger.error(traceback.format_exc())
+        
+        # ====================================================================
+        # NOTIFICACIÓN: ERROR CRÍTICO
+        # ====================================================================
+        error_mensaje = f"{type(e).__name__}: {str(e)}"
+        enviar_notificacion_error(TICKER, error_mensaje)
+        
         raise
 
 
