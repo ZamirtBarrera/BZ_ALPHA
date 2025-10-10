@@ -23,15 +23,18 @@ from src.backtester import ejecutar_walk_forward_analysis, ejecutar_backtesting
 from src.config import FEATURES
 
 
-def main() -> None:
+def ejecutar_pipeline_backtest() -> None:
     """
-    Función principal del pipeline BZ Alpha.
+    Ejecuta el pipeline completo de backtesting de BZ Alpha.
     
     Orquesta la ejecución completa del sistema de trading algorítmico:
     1. Descarga y validación de datos
     2. Creación de características técnicas
     3. Walk-Forward Analysis
     4. Backtesting y evaluación
+    
+    Esta función contiene toda la lógica de backtesting y optimización.
+    Para ejecutar el bot en vivo, se creará una función separada: ejecutar_bot_en_vivo()
     """
     print("*** BZ ALPHA - SISTEMA DE TRADING ALGORÍTMICO ***")
     print("=" * 60)
@@ -317,6 +320,21 @@ def main() -> None:
         print(f"[DEBUG] Traceback completo:")
         traceback.print_exc()
         raise
+
+
+def main() -> None:
+    """
+    Punto de entrada principal del sistema BZ Alpha.
+    
+    Esta función decide qué pipeline ejecutar:
+    - Backtesting y optimización (por defecto)
+    - Trading en vivo (futuro)
+    """
+    # Por ahora, ejecutamos el pipeline de backtesting
+    # En el futuro, aquí se podrá seleccionar entre:
+    # - ejecutar_pipeline_backtest()
+    # - ejecutar_bot_en_vivo()
+    ejecutar_pipeline_backtest()
 
 
 if __name__ == "__main__":
