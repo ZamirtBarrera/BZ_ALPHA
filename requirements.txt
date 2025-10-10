@@ -9,3 +9,4 @@ python-telegram-bot
 joblib
 python-dotenv
 alpaca-trade-api
+schedule

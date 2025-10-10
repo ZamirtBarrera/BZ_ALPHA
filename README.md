@@ -338,17 +338,267 @@ El sistema genera logs detallados en `logs/`:
 
 Los logs rotan automáticamente cuando alcanzan 10MB.
 
+## ⏰ Ejecución Automática (Scheduling)
+
+Una vez que hayas probado el bot manualmente y estés satisfecho con su funcionamiento, puedes ponerlo en modo **totalmente autónomo** usando el sistema de scheduling integrado.
+
+### ¿Qué es el Scheduler?
+
+El scheduler es un script que mantiene el bot en ejecución continua y programa la ejecución automática de la lógica de trading todos los días a una hora específica. El bot permanecerá activo indefinidamente, ejecutándose automáticamente cada día sin intervención manual.
+
+### Configuración del Scheduler
+
+#### Paso 1: Verificar Requisitos Previos
+
+Antes de activar el scheduler, asegúrate de que:
+- ✅ Has ejecutado el backtest al menos una vez (`ejecutar_pipeline_backtest()`)
+- ✅ Existe el modelo entrenado en `models/bz_alpha_model.joblib`
+- ✅ Las credenciales de Alpaca están configuradas en `.env`
+- ✅ Las credenciales de Telegram están configuradas (recomendado)
+- ✅ Has probado manualmente `ejecutar_bot_en_vivo()` y funciona correctamente
+
+#### Paso 2: Configurar Hora de Ejecución
+
+Abre el archivo `run_bot.py` y ajusta la hora de ejecución si lo deseas:
+
+```python
+# En run_bot.py, línea ~25
+HORA_EJECUCION = "17:00"  # Formato 24h - hora LOCAL de tu sistema
+```
+
+**Recomendaciones de horario:**
+- **17:00** (5:00 PM) - Después del cierre del mercado de Nueva York
+- **09:00** (9:00 AM) - Antes de la apertura del mercado
+- **21:00** (9:00 PM) - Análisis nocturno para el día siguiente
+
+**Nota:** La hora es en la zona horaria LOCAL de tu sistema. Si estás en México y configuras "17:00", el bot se ejecutará a las 5:00 PM hora de México.
+
+#### Paso 3: Iniciar el Scheduler
+
+Para activar el bot en modo autónomo, **ya no ejecutes** `python main.py`. En su lugar:
+
+```bash
+python run_bot.py
+```
+
+Verás una salida similar a:
+
+```
+================================================================================
+  BZ ALPHA v1.2 - Sistema de Trading Automatizado
+================================================================================
+
+  🤖 Iniciando scheduler de ejecución automática...
+
+  ⚙️  Configuración:
+     - Ejecución diaria a las 17:00
+     - Modo: Paper Trading en Alpaca
+     - Notificaciones: Telegram
+
+  ⏰ El bot se ejecutará automáticamente cada día.
+  📊 Los resultados se enviarán por Telegram y se guardarán en logs/
+
+  Para detener: Ctrl+C
+================================================================================
+
+[2025-10-10 14:30:00] [INFO] ✅ Tarea programada configurada exitosamente
+[2025-10-10 14:30:00] [INFO] ⏳ Tiempo hasta próxima ejecución: 2h 30m
+[2025-10-10 14:30:00] [INFO] 📅 Fecha y hora de próxima ejecución: 2025-10-10 17:00:00
+```
+
+#### Paso 4: Dejar el Scheduler Corriendo
+
+El scheduler permanecerá activo indefinidamente. Opciones para mantenerlo corriendo:
+
+**Opción A: Terminal Abierta** (Desarrollo/Testing)
+- Deja la terminal abierta
+- El bot se ejecutará mientras la terminal esté activa
+- Para detener: Presiona `Ctrl+C`
+
+**Opción B: Ejecutar en Background** (Linux/Mac)
+```bash
+# Ejecutar en background
+nohup python run_bot.py > scheduler.log 2>&1 &
+
+# Ver el proceso
+ps aux | grep run_bot.py
+
+# Detener el proceso
+kill [PID]
+```
+
+**Opción C: Como Servicio de Sistema** (Producción - Linux)
+```bash
+# Crear un servicio systemd
+sudo nano /etc/systemd/system/bzalpha.service
+
+# Contenido del servicio:
+[Unit]
+Description=BZ Alpha Trading Bot
+After=network.target
+
+[Service]
+Type=simple
+User=tu_usuario
+WorkingDirectory=/ruta/a/BZ_ALPHA
+ExecStart=/ruta/a/BZ_ALPHA/venv/bin/python /ruta/a/BZ_ALPHA/run_bot.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+# Activar el servicio
+sudo systemctl enable bzalpha
+sudo systemctl start bzalpha
+
+# Ver estado
+sudo systemctl status bzalpha
+```
+
+**Opción D: Programador de Tareas** (Windows)
+1. Abre "Programador de tareas"
+2. Crear tarea básica
+3. Desencadenador: Al iniciar el sistema
+4. Acción: Ejecutar `C:\ruta\a\python.exe C:\ruta\a\run_bot.py`
+5. Configurar para que se ejecute incluso si no hay sesión iniciada
+
+### Características del Scheduler
+
+El scheduler incluye las siguientes características robustas:
+
+#### ✅ Ejecución Automática Diaria
+- Se ejecuta exactamente a la hora programada cada día
+- No requiere intervención manual
+
+#### ✅ Manejo Robusto de Errores
+- Si ocurre un error durante la ejecución, el scheduler NO se detendrá
+- Registrará el error en los logs
+- Notificará por Telegram
+- Continuará activo para la próxima ejecución
+
+#### ✅ Logging Completo
+- Registra todos los eventos del scheduler
+- Heartbeat cada hora para confirmar que está activo
+- Logs en `logs/bz_alpha.log`
+
+#### ✅ Notificaciones por Telegram
+- Al iniciar el scheduler
+- Al ejecutarse cada día
+- Al detener el scheduler
+- En caso de errores
+
+#### ✅ Monitoreo de Salud
+- El scheduler envía un "heartbeat" cada hora al log
+- Puedes confirmar que está vivo revisando `logs/bz_alpha.log`
+
+### Monitoreo del Bot en Producción
+
+Una vez que el scheduler esté corriendo:
+
+#### Ver los Logs en Tiempo Real
+```bash
+# Linux/Mac
+tail -f logs/bz_alpha.log
+
+# Windows PowerShell
+Get-Content logs/bz_alpha.log -Wait
+```
+
+#### Verificar que el Scheduler está Activo
+```bash
+# Revisar las últimas líneas del log
+tail -n 50 logs/bz_alpha.log | grep SCHEDULER
+```
+
+Deberías ver algo como:
+```
+[2025-10-10 14:00:00] [INFO] [SCHEDULER] ❤️ Heartbeat: Scheduler activo
+[2025-10-10 15:00:00] [INFO] [SCHEDULER] ❤️ Heartbeat: Scheduler activo
+```
+
+#### Verificar las Notificaciones de Telegram
+Recibirás notificaciones automáticas:
+- 🚀 Cuando se inicia el scheduler
+- 🤖 Cada vez que se ejecuta el bot
+- ✅ Cuando se completa exitosamente
+- 🚨 Si ocurre algún error
+- 🛑 Cuando se detiene el scheduler
+
+### Detener el Bot Autónomo
+
+Para detener el scheduler:
+
+1. **Si está en terminal visible**: Presiona `Ctrl+C`
+2. **Si está en background**: `kill [PID]`
+3. **Si es un servicio**: `sudo systemctl stop bzalpha`
+
+Recibirás una notificación por Telegram confirmando que el bot se detuvo.
+
+### Solución de Problemas del Scheduler
+
+#### El scheduler no se ejecuta a la hora esperada
+
+- Verifica que la hora está en formato 24h: `"17:00"` no `"5:00 PM"`
+- Confirma la zona horaria de tu sistema: `date` (Linux/Mac) o `Get-Date` (Windows)
+- El scheduler usa la hora LOCAL de tu sistema
+
+#### El bot se detuvo inesperadamente
+
+- Revisa `logs/bz_alpha_errors.log` para ver el error
+- Verifica que el proceso sigue corriendo: `ps aux | grep run_bot`
+- Considera configurarlo como servicio de sistema para auto-reinicio
+
+#### No recibo notificaciones de Telegram
+
+- Verifica que `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` están en `.env`
+- Prueba enviando una notificación manual desde Python
+- El scheduler seguirá funcionando aunque Telegram falle
+
+### Mejores Prácticas
+
+✅ **Monitoreo Regular**: Revisa los logs al menos una vez por semana  
+✅ **Backups**: Haz backup del modelo y configuraciones regularmente  
+✅ **Testing**: Prueba el bot manualmente antes de automatizar  
+✅ **Paper Trading**: Usa paper trading hasta estar 100% seguro  
+✅ **Notificaciones**: Mantén Telegram configurado para estar al tanto  
+
+### Resumen Rápido
+
+```bash
+# 1. Preparación
+python main.py  # Ejecutar backtest (modo 1)
+
+# 2. Prueba manual
+python main.py  # Ejecutar bot en vivo una vez (modo 2)
+
+# 3. Automatización
+python run_bot.py  # Dejar corriendo indefinidamente
+```
+
+Con el scheduler activo, BZ Alpha está completamente automatizado y operará de forma autónoma, generando señales diarias de trading sin intervención manual. 🤖
+
 ## 🚧 Estado del Proyecto
 
-**Versión Actual**: v1.2 (Backtest Optimizado)
+**Versión Actual**: v1.2 (Sistema Completamente Automatizado)
 
-**Estado**: ✅ Listo para Paper Trading
+**Estado**: ✅ ✅ ✅ **Completamente Funcional y Listo para Paper Trading**
 
-**Próximos Pasos**:
-- [ ] Integración con broker (Alpaca/Binance)
-- [ ] Modo de trading en vivo
+**Características Implementadas:**
+- ✅ Sistema de logging profesional con rotación
+- ✅ Persistencia de modelos (guardar/cargar)
+- ✅ Notificaciones en tiempo real por Telegram
+- ✅ Integración con broker Alpaca (paper trading)
+- ✅ Modo de trading en vivo funcional
+- ✅ Sistema de scheduling automático
+- ✅ Manejo robusto de errores en producción
+
+**Próximos Pasos (Opcionales):**
+- [ ] Implementar ejecución automática de órdenes
+- [ ] Sistema de gestión de riesgo dinámico
 - [ ] Dashboard web en tiempo real
 - [ ] Backtesting multi-activo
+- [ ] Migración a cuenta real (cuando esté validado)
 
 Consulta `DEPLOYMENT_CHECKLIST.md` para el plan completo.
 
