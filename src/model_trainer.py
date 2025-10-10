@@ -5,6 +5,8 @@ Módulo para entrenar modelos de machine learning.
 
 import pandas as pd
 import numpy as np
+import joblib
+import os
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 from sklearn.metrics import accuracy_score, classification_report
@@ -336,4 +338,104 @@ def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], d
         
     except Exception as e:
         logger.error(f"[ERROR] Error realizando predicciones: {str(e)}")
+        return None
+
+
+def guardar_modelo(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], 
+                   ruta_archivo: str, 
+                   metadata: Optional[Dict] = None) -> None:
+    """
+    Guarda un modelo entrenado en el disco usando joblib.
+    
+    Args:
+        modelo: Modelo entrenado (RandomForest o XGBoost)
+        ruta_archivo: Ruta completa donde guardar el modelo (ej: 'models/bz_alpha_model.joblib')
+        metadata: Diccionario opcional con información adicional (fecha, métricas, parámetros)
+    
+    Returns:
+        None
+    """
+    try:
+        # Crear directorio si no existe
+        directorio = os.path.dirname(ruta_archivo)
+        if directorio and not os.path.exists(directorio):
+            os.makedirs(directorio)
+            logger.info(f"[MODEL] Directorio creado: {directorio}")
+        
+        # Preparar objeto a guardar
+        modelo_a_guardar = {
+            'modelo': modelo,
+            'metadata': metadata or {},
+            'features': FEATURES,
+            'target': TARGET
+        }
+        
+        # Guardar modelo usando joblib
+        joblib.dump(modelo_a_guardar, ruta_archivo, compress=3)
+        
+        # Calcular tamaño del archivo
+        tamaño_mb = os.path.getsize(ruta_archivo) / (1024 * 1024)
+        
+        logger.info(f"[MODEL] ✅ Modelo guardado exitosamente")
+        logger.info(f"[MODEL] Ruta: {ruta_archivo}")
+        logger.info(f"[MODEL] Tamaño: {tamaño_mb:.2f} MB")
+        
+        if metadata:
+            logger.info("[MODEL] Metadata guardada:")
+            for key, value in metadata.items():
+                logger.info(f"        - {key}: {value}")
+        
+    except Exception as e:
+        logger.error(f"[ERROR] Error guardando modelo: {str(e)}")
+        raise
+
+
+def cargar_modelo(ruta_archivo: str) -> Union[RandomForestClassifier, xgb.XGBClassifier, None]:
+    """
+    Carga un modelo previamente guardado desde el disco.
+    
+    Args:
+        ruta_archivo: Ruta completa del archivo del modelo (ej: 'models/bz_alpha_model.joblib')
+    
+    Returns:
+        Modelo cargado o None si hay error
+    """
+    try:
+        if not os.path.exists(ruta_archivo):
+            logger.error(f"[ERROR] El archivo no existe: {ruta_archivo}")
+            return None
+        
+        # Cargar modelo usando joblib
+        logger.info(f"[MODEL] Cargando modelo desde: {ruta_archivo}")
+        modelo_cargado = joblib.load(ruta_archivo)
+        
+        # Extraer componentes
+        modelo = modelo_cargado.get('modelo')
+        metadata = modelo_cargado.get('metadata', {})
+        features = modelo_cargado.get('features', [])
+        target = modelo_cargado.get('target', '')
+        
+        # Calcular tamaño del archivo
+        tamaño_mb = os.path.getsize(ruta_archivo) / (1024 * 1024)
+        
+        logger.info(f"[MODEL] ✅ Modelo cargado exitosamente")
+        logger.info(f"[MODEL] Tamaño: {tamaño_mb:.2f} MB")
+        logger.info(f"[MODEL] Features: {len(features)} características")
+        logger.info(f"[MODEL] Target: {target}")
+        
+        if metadata:
+            logger.info("[MODEL] Metadata del modelo:")
+            for key, value in metadata.items():
+                logger.info(f"        - {key}: {value}")
+        
+        # Validar que las features coinciden con las actuales
+        if features != FEATURES:
+            logger.warning("[WARNING] Las features del modelo cargado no coinciden con las actuales")
+            logger.warning(f"[WARNING] Esperadas: {FEATURES}")
+            logger.warning(f"[WARNING] En el modelo: {features}")
+        
+        return modelo
+        
+    except Exception as e:
+        logger.error(f"[ERROR] Error cargando modelo: {str(e)}")
         return None

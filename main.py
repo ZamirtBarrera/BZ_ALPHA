@@ -20,9 +20,15 @@ from src.config import TICKER, FECHA_INICIO, FECHA_FIN
 # Importar módulos del pipeline
 from src.data_manager import descargar_datos
 from src.feature_engineering import crear_caracteristicas
-from src.model_trainer import optimizar_hiperparametros, analizar_importancia_features, entrenar_modelo_ventana
+from src.model_trainer import (
+    optimizar_hiperparametros, 
+    analizar_importancia_features, 
+    entrenar_modelo_ventana,
+    guardar_modelo,
+    cargar_modelo
+)
 from src.backtester import ejecutar_walk_forward_analysis, ejecutar_backtesting
-from src.config import FEATURES
+from src.config import FEATURES, MODELO_A_USAR
 
 # Inicializar logger global
 logger = setup_logging()
@@ -303,6 +309,91 @@ def ejecutar_pipeline_backtest() -> None:
             logger.info("   • [INFO] El baseline ya es competitivo")
         
         # ====================================================================
+        # PASO 6: ENTRENAR Y GUARDAR MODELO FINAL PARA PRODUCCIÓN
+        # ====================================================================
+        logger.info("\n" + "=" * 80)
+        logger.info("[STEP 6] ENTRENAMIENTO DE MODELO FINAL PARA PRODUCCIÓN")
+        logger.info("=" * 80)
+        
+        logger.info("[MODEL] Entrenando modelo final con TODOS los datos disponibles...")
+        logger.info(f"[MODEL] Tipo de modelo: {MODELO_A_USAR}")
+        
+        # Entrenar modelo final con todos los datos disponibles
+        fecha_inicio_final = datos_completos.index[0]
+        fecha_fin_final = datos_completos.index[-1]
+        
+        logger.info(f"[MODEL] Período de entrenamiento: {fecha_inicio_final.date()} a {fecha_fin_final.date()}")
+        logger.info(f"[MODEL] Total de registros: {len(datos_completos)}")
+        
+        # Importar también entrenar_modelo_xgboost si es necesario
+        if MODELO_A_USAR == 'XGBoost':
+            from src.model_trainer import entrenar_modelo_xgboost
+            modelo_final = entrenar_modelo_xgboost(
+                datos_completos,
+                fecha_inicio_final.strftime('%Y-%m-%d'),
+                fecha_fin_final.strftime('%Y-%m-%d'),
+                best_params
+            )
+        else:  # RandomForest
+            modelo_final = entrenar_modelo_ventana(
+                datos_completos,
+                fecha_inicio_final.strftime('%Y-%m-%d'),
+                fecha_fin_final.strftime('%Y-%m-%d'),
+                best_params
+            )
+        
+        if modelo_final is None:
+            logger.error("[ERROR] No se pudo entrenar el modelo final")
+        else:
+            logger.info("[MODEL] ✅ Modelo final entrenado exitosamente")
+            
+            # Preparar metadata para guardar con el modelo
+            from datetime import datetime
+            metadata = {
+                'fecha_entrenamiento': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                'ticker': TICKER,
+                'modelo_tipo': MODELO_A_USAR,
+                'periodo_inicio': fecha_inicio_final.strftime('%Y-%m-%d'),
+                'periodo_fin': fecha_fin_final.strftime('%Y-%m-%d'),
+                'num_registros': len(datos_completos),
+                'hiperparametros': best_params,
+                'mejor_rendimiento': float(mejor_rendimiento['Rendimiento_Total']),
+                'mejor_sharpe': float(mejor_sharpe['Sharpe_Ratio']),
+                'tsl_optimo': mejor_compuesto['TSL'],
+                'num_features': len(FEATURES)
+            }
+            
+            # Guardar modelo en disco
+            ruta_modelo = 'models/bz_alpha_model.joblib'
+            logger.info(f"[MODEL] Guardando modelo en: {ruta_modelo}")
+            
+            guardar_modelo(modelo_final, ruta_modelo, metadata)
+            
+            # ====================================================================
+            # VERIFICACIÓN: CARGAR EL MODELO GUARDADO
+            # ====================================================================
+            logger.info("\n" + "-" * 80)
+            logger.info("[VERIFICATION] Verificando integridad del modelo guardado...")
+            logger.info("-" * 80)
+            
+            modelo_cargado = cargar_modelo(ruta_modelo)
+            
+            if modelo_cargado is not None:
+                logger.info("[VERIFICATION] ✅ Modelo cargado y verificado correctamente")
+                logger.info("[VERIFICATION] El modelo está listo para ser usado en producción")
+                
+                # Verificar que el modelo cargado puede hacer predicciones
+                try:
+                    # Tomar una muestra pequeña para probar
+                    muestra_test = datos_completos[FEATURES].tail(5)
+                    predicciones_test = modelo_cargado.predict(muestra_test)
+                    logger.info(f"[VERIFICATION] Test de predicción exitoso: {len(predicciones_test)} predicciones generadas")
+                except Exception as e:
+                    logger.error(f"[VERIFICATION] Error en test de predicción: {str(e)}")
+            else:
+                logger.error("[VERIFICATION] ❌ Error al cargar el modelo guardado")
+        
+        # ====================================================================
         # RESUMEN FINAL
         # ====================================================================
         logger.info("\n" + "=" * 80)
@@ -315,8 +406,10 @@ def ejecutar_pipeline_backtest() -> None:
         logger.info(f"   * [OK] Mejor Sharpe Ratio: {mejor_sharpe['Sharpe_Ratio']:.3f} (TSL {mejor_sharpe['TSL']})")
         logger.info(f"   * [OK] TSL óptimo recomendado: {mejor_compuesto['TSL']}")
         
-        logger.info("\n[FILES] Gráficos guardados en: charts/")
-        logger.info("[READY] Sistema BZ Alpha optimizado y listo para producción")
+        logger.info("\n[FILES] Archivos generados:")
+        logger.info("   * Gráficos guardados en: charts/")
+        logger.info("   * Modelo de producción: models/bz_alpha_model.joblib")
+        logger.info("\n[READY] ✅ Sistema BZ Alpha optimizado y listo para producción")
         
     except Exception as e:
         logger.critical(f"\n[CRITICAL] ERROR CRÍTICO EN EL PIPELINE: {str(e)}")

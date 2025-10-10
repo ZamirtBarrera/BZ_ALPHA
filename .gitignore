@@ -13,6 +13,10 @@ __pycache__/
 *.joblib
 *.log
 
+# Modelos entrenados
+models/
+*.joblib
+
 # Archivos de configuración de IDEs
 .vscode/
 .idea/
