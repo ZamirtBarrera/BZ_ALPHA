@@ -120,37 +120,48 @@ class AlpacaConnection:
         """
         Obtiene el precio más reciente para un ticker específico.
         
+        Nota: Este método usa yfinance como fuente de datos principal ya que:
+        - Es más confiable para datos de mercado
+        - No tiene límites de rate
+        - Funciona sin problemas para criptomonedas
+        
+        Alpaca se usa para la ejecución de órdenes, no para obtener precios de mercado.
+        
         Args:
-            ticker: Símbolo del activo (ej: 'BTCUSD', 'AAPL', 'ETHUSD')
+            ticker: Símbolo del activo (ej: 'BTC-USD', 'ETH-USD')
         
         Returns:
             Precio actual como float, o None si hay error
         """
         try:
-            if not self.esta_conectado():
-                logger.error("[ALPACA] No hay conexión activa con Alpaca")
-                return None
+            logger.info(f"[PRECIO] Obteniendo precio actual de {ticker}...")
             
-            logger.debug(f"[ALPACA] Obteniendo precio actual de {ticker}...")
+            # Usar yfinance para obtener el precio actual
+            import yfinance as yf
+            ticker_obj = yf.Ticker(ticker)
             
-            # Obtener la última operación (trade) para el ticker
-            # Nota: Para criptos en Alpaca, el formato es 'BTCUSD' sin guion
-            ticker_alpaca = ticker.replace('-', '')
+            # Intentar obtener datos intradiarios primero
+            datos = ticker_obj.history(period='1d', interval='1m')
             
-            # Obtener el último precio
-            trade = self.api.get_latest_crypto_trade(ticker_alpaca, 'us')
+            if datos.empty:
+                # Si no hay datos de 1m, intentar con datos diarios
+                logger.debug(f"[PRECIO] Sin datos intradiarios, intentando datos diarios...")
+                datos = ticker_obj.history(period='5d')
             
-            if trade is None:
-                logger.error(f"[ALPACA] No se pudo obtener precio para {ticker}")
-                return None
+            if not datos.empty:
+                precio = float(datos['Close'].iloc[-1])
+                timestamp = datos.index[-1]
+                logger.info(f"[PRECIO] ✅ Precio actual de {ticker}: ${precio:,.2f}")
+                logger.debug(f"[PRECIO] Timestamp: {timestamp}")
+                return precio
             
-            precio = float(trade.price)
-            logger.info(f"[ALPACA] Precio actual de {ticker}: ${precio:,.2f}")
-            
-            return precio
+            logger.error(f"[PRECIO] ❌ No se pudieron obtener datos para {ticker}")
+            return None
             
         except Exception as e:
-            logger.error(f"[ALPACA] Error obteniendo precio de {ticker}: {str(e)}")
+            logger.error(f"[PRECIO] ❌ Error obteniendo precio de {ticker}: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
             return None
     
     def obtener_informacion_cuenta(self) -> Optional[Dict[str, Any]]:
@@ -370,19 +381,23 @@ def test_conexion_alpaca() -> bool:
             logger.error("[ALPACA] ❌ Test falló: No se pudo obtener información de cuenta")
             return False
         
-        # Probar obtener precio
+        # Probar obtener precio de BTC
+        logger.info("[ALPACA] Probando obtención de precio de BTC-USD...")
         precio = alpaca.obtener_ultimo_precio('BTC-USD')
         if precio is None:
             logger.error("[ALPACA] ❌ Test falló: No se pudo obtener precio de BTC")
             return False
         
-        logger.info("[ALPACA] ✅ Test de conexión exitoso")
-        logger.info(f"[ALPACA] Precio actual de BTC: ${precio:,.2f}")
+        logger.info("[ALPACA] ✅ Test de conexión completamente exitoso")
+        logger.info(f"[ALPACA] Precio actual de BTC-USD: ${precio:,.2f}")
         logger.info(f"[ALPACA] Efectivo disponible: ${info_cuenta['cash']:,.2f}")
+        logger.info(f"[ALPACA] Poder de compra: ${info_cuenta['buying_power']:,.2f}")
         
         return True
         
     except Exception as e:
         logger.error(f"[ALPACA] ❌ Test falló con error: {str(e)}")
+        import traceback
+        logger.error(traceback.format_exc())
         return False
 

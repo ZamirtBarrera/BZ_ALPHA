@@ -8,6 +8,7 @@ y decisiones de trading importantes.
 """
 
 import os
+import asyncio
 from typing import Optional
 from src.logger_config import get_logger
 
@@ -47,20 +48,19 @@ def verificar_configuracion_telegram() -> bool:
     return True
 
 
-def enviar_mensaje_telegram(mensaje: str, silencioso: bool = False) -> bool:
+async def enviar_mensaje_telegram_async(mensaje: str, silencioso: bool = False) -> bool:
     """
-    Envía un mensaje a un chat de Telegram usando el bot configurado.
+    Función asíncrona que envía un mensaje a Telegram.
     
-    Esta función es robusta y nunca interrumpirá la ejecución del programa principal.
-    Si no puede enviar el mensaje (por falta de credenciales, error de red, etc.),
-    simplemente registrará el error en el log y continuará.
+    Esta es la implementación interna que usa async/await para compatibilidad
+    con python-telegram-bot v20+.
     
     Args:
-        mensaje: Texto del mensaje a enviar (puede incluir emojis y formato Markdown)
-        silencioso: Si es True, no muestra notificación de sonido en el dispositivo
+        mensaje: Texto del mensaje a enviar
+        silencioso: Si es True, no muestra notificación de sonido
     
     Returns:
-        True si el mensaje se envió exitosamente, False en caso contrario
+        True si se envió exitosamente, False en caso contrario
     """
     try:
         # Verificar si Telegram está configurado
@@ -73,10 +73,8 @@ def enviar_mensaje_telegram(mensaje: str, silencioso: bool = False) -> bool:
         chat_id = os.getenv('TELEGRAM_CHAT_ID')
         
         # Importar la librería solo cuando se necesita
-        # Esto evita errores si el usuario no la tiene instalada
         try:
             from telegram import Bot
-            from telegram.error import TelegramError
         except ImportError:
             logger.error("[TELEGRAM] La librería 'python-telegram-bot' no está instalada")
             logger.error("[TELEGRAM] Ejecute: pip install python-telegram-bot")
@@ -85,15 +83,15 @@ def enviar_mensaje_telegram(mensaje: str, silencioso: bool = False) -> bool:
         # Crear instancia del bot
         bot = Bot(token=token)
         
-        # Enviar mensaje
-        bot.send_message(
+        # Enviar mensaje (asíncrono)
+        await bot.send_message(
             chat_id=chat_id,
             text=mensaje,
             parse_mode='Markdown',
             disable_notification=silencioso
         )
         
-        logger.info(f"[TELEGRAM] ✅ Mensaje enviado exitosamente")
+        logger.info("[TELEGRAM] ✅ Mensaje enviado exitosamente")
         logger.debug(f"[TELEGRAM] Contenido: {mensaje[:100]}...")
         return True
         
@@ -102,6 +100,29 @@ def enviar_mensaje_telegram(mensaje: str, silencioso: bool = False) -> bool:
         error_tipo = type(e).__name__
         logger.error(f"[TELEGRAM] ❌ Error enviando mensaje: {error_tipo} - {str(e)}")
         logger.debug(f"[TELEGRAM] Mensaje que intentaba enviar: {mensaje[:100]}...")
+        return False
+
+
+def enviar_mensaje_telegram(mensaje: str, silencioso: bool = False) -> bool:
+    """
+    Wrapper síncrono para enviar mensajes a Telegram.
+    
+    Esta función es la que se usa en todo el proyecto. Internamente ejecuta
+    la versión asíncrona usando asyncio.run().
+    
+    Args:
+        mensaje: Texto del mensaje a enviar (puede incluir emojis y formato Markdown)
+        silencioso: Si es True, no muestra notificación de sonido en el dispositivo
+    
+    Returns:
+        True si el mensaje se envió exitosamente, False en caso contrario
+    """
+    try:
+        # Ejecutar la función asíncrona de forma síncrona
+        return asyncio.run(enviar_mensaje_telegram_async(mensaje, silencioso))
+    except Exception as e:
+        error_tipo = type(e).__name__
+        logger.error(f"[TELEGRAM] ❌ Error en wrapper síncrono: {error_tipo} - {str(e)}")
         return False
 
 
