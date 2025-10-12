@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # Importar la función del bot y el sistema de logging
 from main import ejecutar_bot_en_vivo
+from dotenv import load_dotenv
 from src.logger_config import setup_logging
 from src.notifications import enviar_mensaje_telegram
 
@@ -32,6 +33,9 @@ logger = setup_logging()
 # ============================================================================
 # CONFIGURACIÓN DEL SCHEDULER
 # ============================================================================
+
+# Cargar variables de entorno
+load_dotenv()
 
 # Hora de ejecución diaria (formato 24 horas)
 # Nota: Esta hora es en la zona horaria LOCAL de tu sistema

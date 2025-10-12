@@ -8,6 +8,8 @@ Este módulo proporciona una interfaz robusta y segura para:
 - Ejecutar órdenes de compra/venta
 - Consultar el estado de la cuenta
 - Gestionar posiciones abiertas
+
+IMPORTANTE: Este módulo usa la librería moderna alpaca-py (no alpaca-trade-api obsoleta)
 """
 
 import os
@@ -26,6 +28,8 @@ class AlpacaConnection:
     Esta clase proporciona métodos para interactuar con la API de Alpaca
     en modo paper trading, incluyendo obtención de precios, ejecución de órdenes,
     y consulta del estado de la cuenta.
+    
+    Usa la librería moderna alpaca-py para compatibilidad con las APIs actuales.
     """
     
     def __init__(self, paper: bool = True):
@@ -37,10 +41,11 @@ class AlpacaConnection:
                    Por defecto es True por seguridad.
         """
         self.paper = paper
-        self.api = None
+        self.trading_client = None
+        self.crypto_data_client = None
         self.conectado = False
         
-        logger.info("[ALPACA] Inicializando conexión con Alpaca Markets...")
+        logger.info("[ALPACA] Inicializando conexión con Alpaca Markets (alpaca-py)...")
         logger.info(f"[ALPACA] Modo: {'Paper Trading' if paper else 'CUENTA REAL'}")
         
         # Intentar establecer conexión
@@ -67,31 +72,30 @@ class AlpacaConnection:
                 logger.error("[ALPACA] Visite: https://alpaca.markets para obtener credenciales")
                 return False
             
-            # Importar librería de Alpaca
+            # Importar librerías de Alpaca (alpaca-py)
             try:
-                from alpaca_trade_api import REST
-            except ImportError:
-                logger.error("[ALPACA] ❌ La librería 'alpaca-trade-api' no está instalada")
-                logger.error("[ALPACA] Ejecute: pip install alpaca-trade-api")
+                from alpaca.trading.client import TradingClient
+                from alpaca.data.historical import CryptoHistoricalDataClient
+            except ImportError as e:
+                logger.error("[ALPACA] ❌ La librería 'alpaca-py' no está instalada")
+                logger.error(f"[ALPACA] Error: {str(e)}")
+                logger.error("[ALPACA] Ejecute: pip install alpaca-py")
                 return False
             
-            # Determinar la URL base según el modo
-            if self.paper:
-                base_url = 'https://paper-api.alpaca.markets'
-            else:
-                base_url = 'https://api.alpaca.markets'
-                logger.warning("[ALPACA] ⚠️ ATENCIÓN: Conectando a cuenta REAL")
-            
-            # Crear instancia de la API
-            self.api = REST(
-                key_id=api_key,
+            # Crear cliente de trading
+            # En alpaca-py, paper=True/False controla automáticamente el endpoint
+            self.trading_client = TradingClient(
+                api_key=api_key,
                 secret_key=api_secret,
-                base_url=base_url,
-                api_version='v2'
+                paper=self.paper
             )
             
+            # Crear cliente de datos históricos para crypto
+            # El cliente de datos no necesita el parámetro paper
+            self.crypto_data_client = CryptoHistoricalDataClient()
+            
             # Verificar que la conexión funciona obteniendo información de la cuenta
-            cuenta = self.api.get_account()
+            cuenta = self.trading_client.get_account()
             
             # Si llegamos aquí, la conexión fue exitosa
             self.conectado = True
@@ -100,10 +104,15 @@ class AlpacaConnection:
             logger.info(f"[ALPACA] Poder de compra: ${float(cuenta.buying_power):,.2f}")
             logger.info(f"[ALPACA] Efectivo: ${float(cuenta.cash):,.2f}")
             
+            if not self.paper:
+                logger.warning("[ALPACA] ⚠️ ATENCIÓN: Conectado a cuenta REAL")
+            
             return True
             
         except Exception as e:
             logger.error(f"[ALPACA] ❌ Error estableciendo conexión: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
             self.conectado = False
             return False
     
@@ -114,18 +123,14 @@ class AlpacaConnection:
         Returns:
             True si está conectado, False en caso contrario
         """
-        return self.conectado and self.api is not None
+        return self.conectado and self.trading_client is not None
     
     def obtener_ultimo_precio(self, ticker: str) -> Optional[float]:
         """
-        Obtiene el precio más reciente para un ticker específico.
+        Obtiene el precio más reciente para un ticker de criptomoneda.
         
-        Nota: Este método usa yfinance como fuente de datos principal ya que:
-        - Es más confiable para datos de mercado
-        - No tiene límites de rate
-        - Funciona sin problemas para criptomonedas
-        
-        Alpaca se usa para la ejecución de órdenes, no para obtener precios de mercado.
+        En alpaca-py, usamos CryptoHistoricalDataClient para obtener datos de mercado.
+        Este método obtiene la última barra (bar) de precio disponible.
         
         Args:
             ticker: Símbolo del activo (ej: 'BTC-USD', 'ETH-USD')
@@ -134,39 +139,72 @@ class AlpacaConnection:
             Precio actual como float, o None si hay error
         """
         try:
-            logger.info(f"[PRECIO] Obteniendo precio actual de {ticker}...")
+            logger.info(f"[PRECIO] Obteniendo precio actual de {ticker} desde Alpaca...")
             
-            # Usar yfinance para obtener el precio actual
-            import yfinance as yf
-            ticker_obj = yf.Ticker(ticker)
+            # Importar las clases necesarias para la request
+            from alpaca.data.requests import CryptoLatestBarRequest
             
-            # Intentar obtener datos intradiarios primero
-            datos = ticker_obj.history(period='1d', interval='1m')
+            # Convertir ticker al formato de Alpaca (sin guiones para algunos casos)
+            # Ejemplo: BTC-USD se mantiene como BTC/USD en Alpaca crypto
+            ticker_alpaca = ticker.replace('-', '/')
             
-            if datos.empty:
-                # Si no hay datos de 1m, intentar con datos diarios
-                logger.debug(f"[PRECIO] Sin datos intradiarios, intentando datos diarios...")
-                datos = ticker_obj.history(period='5d')
+            # Crear request para obtener la última barra
+            request_params = CryptoLatestBarRequest(symbol_or_symbols=ticker_alpaca)
             
-            if not datos.empty:
-                precio = float(datos['Close'].iloc[-1])
-                timestamp = datos.index[-1]
+            # Obtener la última barra
+            latest_bars = self.crypto_data_client.get_crypto_latest_bar(request_params)
+            
+            # Extraer el precio de cierre de la barra
+            if ticker_alpaca in latest_bars:
+                bar = latest_bars[ticker_alpaca]
+                precio = float(bar.close)
+                timestamp = bar.timestamp
+                
                 logger.info(f"[PRECIO] ✅ Precio actual de {ticker}: ${precio:,.2f}")
                 logger.debug(f"[PRECIO] Timestamp: {timestamp}")
                 return precio
-            
-            logger.error(f"[PRECIO] ❌ No se pudieron obtener datos para {ticker}")
-            return None
+            else:
+                logger.error(f"[PRECIO] ❌ No se encontraron datos para {ticker}")
+                return None
             
         except Exception as e:
-            logger.error(f"[PRECIO] ❌ Error obteniendo precio de {ticker}: {str(e)}")
-            import traceback
-            logger.debug(traceback.format_exc())
-            return None
+            # Si falla Alpaca, intentar con yfinance como fallback
+            logger.warning(f"[PRECIO] ⚠️ Error con Alpaca: {str(e)}")
+            logger.info(f"[PRECIO] Intentando fallback con yfinance...")
+            
+            try:
+                import yfinance as yf
+                ticker_obj = yf.Ticker(ticker)
+                
+                # Intentar obtener datos intradiarios primero
+                datos = ticker_obj.history(period='1d', interval='1m')
+                
+                if datos.empty:
+                    # Si no hay datos de 1m, intentar con datos diarios
+                    logger.debug(f"[PRECIO] Sin datos intradiarios, intentando datos diarios...")
+                    datos = ticker_obj.history(period='5d')
+                
+                if not datos.empty:
+                    precio = float(datos['Close'].iloc[-1])
+                    timestamp = datos.index[-1]
+                    logger.info(f"[PRECIO] ✅ Precio actual de {ticker} (yfinance): ${precio:,.2f}")
+                    logger.debug(f"[PRECIO] Timestamp: {timestamp}")
+                    return precio
+                
+                logger.error(f"[PRECIO] ❌ No se pudieron obtener datos para {ticker}")
+                return None
+                
+            except Exception as e2:
+                logger.error(f"[PRECIO] ❌ Error obteniendo precio de {ticker}: {str(e2)}")
+                import traceback
+                logger.debug(traceback.format_exc())
+                return None
     
     def obtener_informacion_cuenta(self) -> Optional[Dict[str, Any]]:
         """
         Obtiene información detallada de la cuenta.
+        
+        En alpaca-py, usamos trading_client.get_account()
         
         Returns:
             Diccionario con información de la cuenta, o None si hay error
@@ -176,14 +214,14 @@ class AlpacaConnection:
                 logger.error("[ALPACA] No hay conexión activa con Alpaca")
                 return None
             
-            cuenta = self.api.get_account()
+            cuenta = self.trading_client.get_account()
             
             info = {
                 'equity': float(cuenta.equity),
                 'cash': float(cuenta.cash),
                 'buying_power': float(cuenta.buying_power),
                 'portfolio_value': float(cuenta.portfolio_value),
-                'status': cuenta.status,
+                'status': cuenta.status.value if hasattr(cuenta.status, 'value') else str(cuenta.status),
                 'pattern_day_trader': cuenta.pattern_day_trader,
                 'trading_blocked': cuenta.trading_blocked,
                 'transfers_blocked': cuenta.transfers_blocked
@@ -196,11 +234,15 @@ class AlpacaConnection:
             
         except Exception as e:
             logger.error(f"[ALPACA] Error obteniendo información de cuenta: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
             return None
     
     def obtener_posiciones(self) -> Optional[list]:
         """
         Obtiene todas las posiciones abiertas en la cuenta.
+        
+        En alpaca-py, usamos trading_client.get_all_positions()
         
         Returns:
             Lista de posiciones, o None si hay error
@@ -210,7 +252,7 @@ class AlpacaConnection:
                 logger.error("[ALPACA] No hay conexión activa con Alpaca")
                 return None
             
-            posiciones = self.api.list_positions()
+            posiciones = self.trading_client.get_all_positions()
             
             logger.info(f"[ALPACA] Posiciones abiertas: {len(posiciones)}")
             
@@ -233,14 +275,18 @@ class AlpacaConnection:
             
         except Exception as e:
             logger.error(f"[ALPACA] Error obteniendo posiciones: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
             return None
     
     def enviar_orden_mercado(self, ticker: str, cantidad: float, lado: str) -> Optional[Dict[str, Any]]:
         """
         Envía una orden de mercado (compra o venta inmediata al precio actual).
         
+        En alpaca-py, usamos trading_client.submit_order() con objetos de request.
+        
         Args:
-            ticker: Símbolo del activo
+            ticker: Símbolo del activo (ej: 'BTC-USD')
             cantidad: Cantidad a operar
             lado: 'buy' para compra, 'sell' para venta
         
@@ -252,41 +298,55 @@ class AlpacaConnection:
                 logger.error("[ALPACA] No hay conexión activa con Alpaca")
                 return None
             
-            # Convertir ticker al formato de Alpaca (sin guion)
+            # Importar clases necesarias
+            from alpaca.trading.requests import MarketOrderRequest
+            from alpaca.trading.enums import OrderSide, TimeInForce
+            
+            # Convertir ticker al formato de Alpaca (sin guiones)
+            # BTC-USD -> BTCUSD
             ticker_alpaca = ticker.replace('-', '')
+            
+            # Convertir string de lado a enum
+            side_enum = OrderSide.BUY if lado.lower() == 'buy' else OrderSide.SELL
             
             logger.info(f"[ALPACA] Enviando orden de {lado.upper()}: {cantidad} de {ticker}")
             
-            # Enviar orden
-            orden = self.api.submit_order(
+            # Crear objeto de request para orden de mercado
+            market_order_data = MarketOrderRequest(
                 symbol=ticker_alpaca,
                 qty=cantidad,
-                side=lado,
-                type='market',
-                time_in_force='gtc'
+                side=side_enum,
+                time_in_force=TimeInForce.GTC
             )
+            
+            # Enviar orden
+            orden = self.trading_client.submit_order(order_data=market_order_data)
             
             logger.info(f"[ALPACA] ✅ Orden enviada exitosamente")
             logger.info(f"[ALPACA] ID de orden: {orden.id}")
             logger.info(f"[ALPACA] Estado: {orden.status}")
             
             return {
-                'order_id': orden.id,
-                'status': orden.status,
+                'order_id': str(orden.id),
+                'status': orden.status.value if hasattr(orden.status, 'value') else str(orden.status),
                 'symbol': orden.symbol,
                 'qty': float(orden.qty),
-                'side': orden.side,
-                'type': orden.type,
+                'side': orden.side.value if hasattr(orden.side, 'value') else str(orden.side),
+                'type': orden.type.value if hasattr(orden.type, 'value') else str(orden.type),
                 'created_at': orden.created_at
             }
             
         except Exception as e:
             logger.error(f"[ALPACA] ❌ Error enviando orden: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
             return None
     
     def cerrar_posicion(self, ticker: str) -> bool:
         """
         Cierra completamente una posición abierta.
+        
+        En alpaca-py, usamos trading_client.close_position()
         
         Args:
             ticker: Símbolo del activo
@@ -303,32 +363,40 @@ class AlpacaConnection:
             
             logger.info(f"[ALPACA] Cerrando posición de {ticker}...")
             
-            self.api.close_position(ticker_alpaca)
+            self.trading_client.close_position(ticker_alpaca)
             
             logger.info(f"[ALPACA] ✅ Posición de {ticker} cerrada exitosamente")
             return True
             
         except Exception as e:
             logger.error(f"[ALPACA] Error cerrando posición de {ticker}: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
             return False
     
     def obtener_barras_historicas(self, ticker: str, dias: int = 30) -> Optional[list]:
         """
         Obtiene datos históricos de precios (barras OHLCV).
         
+        En alpaca-py, usamos crypto_data_client.get_crypto_bars()
+        
         Args:
-            ticker: Símbolo del activo
+            ticker: Símbolo del activo (ej: 'BTC-USD')
             dias: Número de días de historia a obtener
         
         Returns:
-            Lista de barras históricas, o None si hay error
+            DataFrame con barras históricas, o None si hay error
         """
         try:
             if not self.esta_conectado():
                 logger.error("[ALPACA] No hay conexión activa con Alpaca")
                 return None
             
-            ticker_alpaca = ticker.replace('-', '')
+            # Importar clases necesarias
+            from alpaca.data.requests import CryptoBarsRequest
+            from alpaca.data.timeframe import TimeFrame
+            
+            ticker_alpaca = ticker.replace('-', '/')
             
             # Calcular fecha de inicio
             fecha_fin = datetime.now()
@@ -336,13 +404,19 @@ class AlpacaConnection:
             
             logger.debug(f"[ALPACA] Obteniendo {dias} días de historia para {ticker}...")
             
+            # Crear request para barras históricas
+            request_params = CryptoBarsRequest(
+                symbol_or_symbols=ticker_alpaca,
+                timeframe=TimeFrame.Day,
+                start=fecha_inicio,
+                end=fecha_fin
+            )
+            
             # Obtener barras históricas
-            barras = self.api.get_crypto_bars(
-                ticker_alpaca,
-                '1Day',
-                start=fecha_inicio.isoformat(),
-                end=fecha_fin.isoformat()
-            ).df
+            barras_dict = self.crypto_data_client.get_crypto_bars(request_params)
+            
+            # Convertir a DataFrame
+            barras = barras_dict.df
             
             if barras.empty:
                 logger.warning(f"[ALPACA] No hay datos históricos para {ticker}")
@@ -354,6 +428,8 @@ class AlpacaConnection:
             
         except Exception as e:
             logger.error(f"[ALPACA] Error obteniendo barras históricas: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
             return None
 
 
@@ -400,4 +476,3 @@ def test_conexion_alpaca() -> bool:
         import traceback
         logger.error(traceback.format_exc())
         return False
-
