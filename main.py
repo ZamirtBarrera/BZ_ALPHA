@@ -527,10 +527,10 @@ def ejecutar_bot_en_vivo() -> None:
         logger.info("[SUCCESS] ✅ Conectado con Alpaca")
         
         # ====================================================================
-        # PASO 3: OBTENER INFORMACIÓN DE LA CUENTA
+        # PASO 3: OBTENER INFORMACIÓN DE LA CUENTA Y VERIFICAR POSICIONES
         # ====================================================================
         logger.info("\n" + "=" * 80)
-        logger.info("[PASO 3] INFORMACIÓN DE LA CUENTA")
+        logger.info("[PASO 3] INFORMACIÓN DE LA CUENTA Y ESTADO DE POSICIONES")
         logger.info("=" * 80)
         
         info_cuenta = alpaca.obtener_informacion_cuenta()
@@ -538,6 +538,35 @@ def ejecutar_bot_en_vivo() -> None:
             logger.info(f"[CUENTA] Efectivo disponible: ${info_cuenta['cash']:,.2f}")
             logger.info(f"[CUENTA] Poder de compra: ${info_cuenta['buying_power']:,.2f}")
             logger.info(f"[CUENTA] Valor del portfolio: ${info_cuenta['portfolio_value']:,.2f}")
+        else:
+            logger.error("[ERROR] No se pudo obtener información de la cuenta")
+            enviar_mensaje_telegram(
+                f"🚨 *BZ Alpha - Error*\n\n"
+                f"❌ No se pudo obtener información de la cuenta."
+            )
+            return
+        
+        # Verificar si tenemos una posición abierta en el ticker actual
+        posiciones = alpaca.obtener_posiciones()
+        ticker_sin_guion = TICKER.replace('-', '')  # BTCUSD para Alpaca
+        tenemos_posicion = False
+        posicion_actual = None
+        
+        if posiciones:
+            for pos in posiciones:
+                if pos['symbol'] == ticker_sin_guion:
+                    tenemos_posicion = True
+                    posicion_actual = pos
+                    logger.info(f"[POSICIÓN] ✅ Posición ABIERTA detectada en {TICKER}")
+                    logger.info(f"[POSICIÓN]    - Cantidad: {pos['qty']:.6f}")
+                    logger.info(f"[POSICIÓN]    - Precio de entrada: ${pos['avg_entry_price']:,.2f}")
+                    logger.info(f"[POSICIÓN]    - Valor actual: ${pos['market_value']:,.2f}")
+                    logger.info(f"[POSICIÓN]    - P&L no realizado: ${pos['unrealized_pl']:,.2f} ({pos['unrealized_plpc']:.2%})")
+                    break
+        
+        if not tenemos_posicion:
+            logger.info(f"[POSICIÓN] 🔵 SIN POSICIÓN en {TICKER}")
+            logger.info(f"[POSICIÓN] Estamos completamente en efectivo")
         
         # ====================================================================
         # PASO 4: OBTENER PRECIO ACTUAL DEL MERCADO
@@ -626,44 +655,173 @@ def ejecutar_bot_en_vivo() -> None:
             prob_comprar = None
         
         # ====================================================================
-        # PASO 8: INTERPRETAR Y REGISTRAR LA DECISIÓN
+        # PASO 8: DECISIÓN FINAL Y EJECUCIÓN AUTOMÁTICA
         # ====================================================================
         logger.info("\n" + "=" * 80)
-        logger.info("[PASO 8] DECISIÓN FINAL")
+        logger.info("[PASO 8] DECISIÓN FINAL Y EJECUCIÓN AUTOMÁTICA")
         logger.info("=" * 80)
         
+        # Interpretar predicción del modelo
         if prediccion == 1:
-            decision = "COMPRAR"
-            emoji = "🟢"
-            color = "verde"
-            logger.info(f"{emoji} DECISIÓN: {decision}")
+            decision_final = "COMPRAR"
+            logger.info(f"🟢 SEÑAL DEL MODELO: {decision_final}")
             logger.info(f"   El modelo predice movimiento ALCISTA para mañana")
-            logger.info(f"   Recomendación: ENTRAR EN POSICIÓN LARGA")
         else:
-            decision = "MANTENER EFECTIVO"
-            emoji = "🔴"
-            color = "rojo"
-            logger.info(f"{emoji} DECISIÓN: {decision}")
+            decision_final = "MANTENER EFECTIVO"
+            logger.info(f"🔴 SEÑAL DEL MODELO: {decision_final}")
             logger.info(f"   El modelo NO predice movimiento alcista")
-            logger.info(f"   Recomendación: NO ENTRAR / SALIR DE POSICIÓN")
         
-        logger.info(f"[DECISIÓN] Precio de referencia: ${precio_actual:,.2f}")
+        logger.info(f"[ESTADO] Estado de la posición: {'ABIERTA' if tenemos_posicion else 'CERRADA'}")
+        logger.info(f"[PRECIO] Precio actual: ${precio_actual:,.2f}")
         
         # ====================================================================
-        # NOTIFICACIÓN: DECISIÓN FINAL
+        # LÓGICA DE EJECUCIÓN: ÁRBOL DE DECISIONES
         # ====================================================================
-        mensaje_prob = f"📊 *Probabilidad:* {prob_comprar:.1%}" if prob_comprar else ""
+        logger.info("\n" + "-" * 80)
+        logger.info("[EJECUCIÓN] PROCESANDO ÁRBOL DE DECISIONES...")
+        logger.info("-" * 80)
         
-        enviar_mensaje_telegram(
-            f"{emoji} *BZ Alpha - Señal Generada*\n\n"
+        orden_ejecutada = False
+        accion_realizada = ""
+        mensaje_notificacion = ""
+        
+        # CASO 1: SEÑAL DE COMPRAR + SIN POSICIÓN → EJECUTAR COMPRA
+        if decision_final == "COMPRAR" and not tenemos_posicion:
+            logger.info("[DECISIÓN] 🟢 EJECUTAR COMPRA (Señal COMPRAR + Sin posición)")
+            logger.info("[DECISIÓN] Procediendo a abrir posición larga...")
+            
+            # Calcular tamaño de la orden: 50% del poder de compra
+            monto_a_invertir = info_cuenta['buying_power'] * 0.50
+            cantidad_a_comprar = monto_a_invertir / precio_actual
+            
+            logger.info(f"[ORDEN] Poder de compra disponible: ${info_cuenta['buying_power']:,.2f}")
+            logger.info(f"[ORDEN] Monto a invertir (50%): ${monto_a_invertir:,.2f}")
+            logger.info(f"[ORDEN] Cantidad a comprar: {cantidad_a_comprar:.6f} {TICKER}")
+            logger.info(f"[ORDEN] Precio estimado: ${precio_actual:,.2f}")
+            
+            # Enviar orden de compra
+            resultado_orden = alpaca.enviar_orden_mercado(TICKER, cantidad_a_comprar, 'buy')
+            
+            if resultado_orden:
+                orden_ejecutada = True
+                accion_realizada = "COMPRA EJECUTADA"
+                logger.info("[ORDEN] ✅ ORDEN DE COMPRA EJECUTADA EXITOSAMENTE")
+                logger.info(f"[ORDEN] ID de orden: {resultado_orden['order_id']}")
+                logger.info(f"[ORDEN] Estado: {resultado_orden['status']}")
+                logger.info(f"[ORDEN] Cantidad: {resultado_orden['qty']}")
+                
+                mensaje_notificacion = (
+                    f"🟢 *ORDEN DE COMPRA EJECUTADA*\n\n"
+                    f"📊 *Activo:* {TICKER}\n"
+                    f"💰 *Precio:* ${precio_actual:,.2f}\n"
+                    f"📈 *Cantidad:* {cantidad_a_comprar:.6f}\n"
+                    f"💵 *Valor:* ${monto_a_invertir:,.2f}\n"
+                    f"🆔 *Orden ID:* {resultado_orden['order_id'][:8]}...\n\n"
+                    f"✅ Posición LARGA abierta exitosamente.\n"
+                    f"🕐 {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                )
+            else:
+                logger.error("[ORDEN] ❌ ERROR al ejecutar orden de compra")
+                accion_realizada = "ERROR EN COMPRA"
+                mensaje_notificacion = (
+                    f"🚨 *ERROR EN ORDEN DE COMPRA*\n\n"
+                    f"❌ No se pudo ejecutar la orden de compra.\n"
+                    f"📊 *Activo:* {TICKER}\n\n"
+                    f"Revisa los logs para más detalles."
+                )
+        
+        # CASO 2: SEÑAL DE COMPRAR + CON POSICIÓN → MANTENER POSICIÓN
+        elif decision_final == "COMPRAR" and tenemos_posicion:
+            logger.info("[DECISIÓN] 🔵 MANTENER POSICIÓN (Señal COMPRAR + Ya tenemos posición)")
+            logger.info("[DECISIÓN] Ya estamos posicionados en el mercado")
+            logger.info(f"[POSICIÓN] Cantidad actual: {posicion_actual['qty']:.6f}")
+            logger.info(f"[POSICIÓN] P&L no realizado: ${posicion_actual['unrealized_pl']:,.2f}")
+            
+            accion_realizada = "HOLD - MANTENEMOS POSICIÓN"
+            mensaje_notificacion = (
+                f"🔵 *HOLD: MANTENEMOS POSICIÓN ABIERTA*\n\n"
+                f"📊 *Activo:* {TICKER}\n"
+                f"💰 *Precio actual:* ${precio_actual:,.2f}\n"
+                f"📊 *Cantidad:* {posicion_actual['qty']:.6f}\n"
+                f"💵 *Valor posición:* ${posicion_actual['market_value']:,.2f}\n"
+                f"📈 *P&L:* ${posicion_actual['unrealized_pl']:,.2f} ({posicion_actual['unrealized_plpc']:.2%})\n\n"
+                f"✅ La señal es COMPRAR y ya estamos en el mercado.\n"
+                f"🔒 Mantenemos la posición abierta.\n"
+                f"🕐 {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}"
+            )
+        
+        # CASO 3: SEÑAL DE MANTENER EFECTIVO + CON POSICIÓN → CERRAR POSICIÓN
+        elif decision_final == "MANTENER EFECTIVO" and tenemos_posicion:
+            logger.info("[DECISIÓN] 🔴 CERRAR POSICIÓN (Señal MANTENER EFECTIVO + Tenemos posición)")
+            logger.info("[DECISIÓN] Procediendo a cerrar posición...")
+            logger.info(f"[POSICIÓN] Cantidad a cerrar: {posicion_actual['qty']:.6f}")
+            logger.info(f"[POSICIÓN] Precio de entrada: ${posicion_actual['avg_entry_price']:,.2f}")
+            logger.info(f"[POSICIÓN] Precio actual: ${precio_actual:,.2f}")
+            logger.info(f"[POSICIÓN] P&L estimado: ${posicion_actual['unrealized_pl']:,.2f}")
+            
+            # Cerrar posición
+            resultado_cierre = alpaca.cerrar_posicion(TICKER)
+            
+            if resultado_cierre:
+                orden_ejecutada = True
+                accion_realizada = "VENTA EJECUTADA (Cierre de posición)"
+                logger.info("[ORDEN] ✅ POSICIÓN CERRADA EXITOSAMENTE")
+                
+                mensaje_notificacion = (
+                    f"🔴 *ORDEN DE VENTA EJECUTADA*\n"
+                    f"*(Cierre de posición)*\n\n"
+                    f"📊 *Activo:* {TICKER}\n"
+                    f"💰 *Precio:* ${precio_actual:,.2f}\n"
+                    f"📉 *Cantidad cerrada:* {posicion_actual['qty']:.6f}\n"
+                    f"💵 *Precio entrada:* ${posicion_actual['avg_entry_price']:,.2f}\n"
+                    f"📈 *P&L realizado:* ${posicion_actual['unrealized_pl']:,.2f} ({posicion_actual['unrealized_plpc']:.2%})\n\n"
+                    f"✅ Posición cerrada exitosamente.\n"
+                    f"💵 Volvemos a efectivo completo.\n"
+                    f"🕐 {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                )
+            else:
+                logger.error("[ORDEN] ❌ ERROR al cerrar posición")
+                accion_realizada = "ERROR EN CIERRE"
+                mensaje_notificacion = (
+                    f"🚨 *ERROR AL CERRAR POSICIÓN*\n\n"
+                    f"❌ No se pudo cerrar la posición.\n"
+                    f"📊 *Activo:* {TICKER}\n\n"
+                    f"Revisa los logs para más detalles."
+                )
+        
+        # CASO 4: SEÑAL DE MANTENER EFECTIVO + SIN POSICIÓN → MANTENER FUERA
+        elif decision_final == "MANTENER EFECTIVO" and not tenemos_posicion:
+            logger.info("[DECISIÓN] 🔵 MANTENER EFECTIVO (Señal MANTENER EFECTIVO + Sin posición)")
+            logger.info("[DECISIÓN] Nos mantenemos fuera del mercado")
+            logger.info(f"[CUENTA] Efectivo disponible: ${info_cuenta['cash']:,.2f}")
+            
+            accion_realizada = "FLAT - FUERA DEL MERCADO"
+            mensaje_notificacion = (
+                f"🔵 *FLAT: NOS MANTENEMOS FUERA DEL MERCADO*\n\n"
             f"📊 *Activo:* {TICKER}\n"
-            f"💰 *Precio Actual:* ${precio_actual:,.2f}\n"
-            f"🎯 *Decisión:* {decision}\n"
-            f"{mensaje_prob}\n\n"
-            f"📅 *Válido para:* Mañana\n"
-            f"🕐 *Generado:* {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-            f"_Nota: Esta es una señal de paper trading para evaluación._"
-        )
+                f"💰 *Precio actual:* ${precio_actual:,.2f}\n"
+                f"💵 *Efectivo:* ${info_cuenta['cash']:,.2f}\n\n"
+                f"⚪ La señal es NO COMPRAR y no tenemos posición.\n"
+                f"💤 Esperamos mejores condiciones de mercado.\n"
+                f"🕐 {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}"
+            )
+        
+        # ====================================================================
+        # NOTIFICACIÓN: RESULTADO DE LA EJECUCIÓN
+        # ====================================================================
+        logger.info("\n" + "-" * 80)
+        logger.info(f"[RESULTADO] Acción realizada: {accion_realizada}")
+        if orden_ejecutada:
+            logger.info(f"[RESULTADO] ✅ Orden ejecutada en el mercado")
+        else:
+            logger.info(f"[RESULTADO] ℹ️ No se ejecutó orden (mantener estado actual)")
+        logger.info("-" * 80)
+        
+        # Enviar notificación por Telegram
+        if mensaje_prob := (f"\n📊 *Confianza:* {prob_comprar:.1%}" if prob_comprar else ""):
+            mensaje_notificacion = mensaje_notificacion.replace('\n\n', f'{mensaje_prob}\n\n', 1)
+        
+        enviar_mensaje_telegram(mensaje_notificacion)
         
         # ====================================================================
         # RESUMEN FINAL
@@ -673,9 +831,27 @@ def ejecutar_bot_en_vivo() -> None:
         logger.info("=" * 80)
         
         logger.info(f"[SUCCESS] ✅ Bot ejecutado exitosamente")
-        logger.info(f"[SUCCESS] Decisión registrada: {decision}")
+        logger.info(f"[SUCCESS] Señal del modelo: {decision_final}")
+        logger.info(f"[SUCCESS] Acción realizada: {accion_realizada}")
         logger.info(f"[SUCCESS] Precio de referencia: ${precio_actual:,.2f}")
-        logger.info(f"[INFO] En modo producción real, esta señal se ejecutaría automáticamente")
+        
+        # Determinar estado final de la posición
+        if decision_final == "COMPRAR" and (tenemos_posicion or accion_realizada == "COMPRA EJECUTADA"):
+            estado_final = "POSICIÓN ABIERTA"
+        elif decision_final == "MANTENER EFECTIVO" and not tenemos_posicion and accion_realizada != "COMPRA EJECUTADA":
+            estado_final = "SIN POSICIÓN"
+        else:
+            estado_final = "SIN POSICIÓN" if not tenemos_posicion else "POSICIÓN ABIERTA"
+        
+        logger.info(f"[SUCCESS] Estado final: {estado_final}")
+        
+        if orden_ejecutada:
+            logger.info(f"[INFO] 🎯 El bot ejecutó una orden automáticamente en el mercado")
+        else:
+            logger.info(f"[INFO] 💤 El bot mantuvo el estado actual sin ejecutar órdenes")
+        
+        logger.info(f"[INFO] 🤖 Sistema operando en modo AUTOMÁTICO (Paper Trading)")
+        logger.info(f"[INFO] 📅 Próxima ejecución según schedule configurado")
         
     except Exception as e:
         logger.critical(f"\n[CRITICAL] ERROR CRÍTICO EN BOT EN VIVO: {str(e)}")
