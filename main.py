@@ -690,12 +690,12 @@ def ejecutar_bot_en_vivo() -> None:
             logger.info("[DECISIÓN] 🟢 EJECUTAR COMPRA (Señal COMPRAR + Sin posición)")
             logger.info("[DECISIÓN] Procediendo a abrir posición larga...")
             
-            # Calcular tamaño de la orden: 50% del poder de compra
-            monto_a_invertir = info_cuenta['buying_power'] * 0.50
+            # REGLA DE RIESGO: Invertir el 10% del efectivo disponible por operación
+            monto_a_invertir = info_cuenta['cash'] * 0.10
             cantidad_a_comprar = monto_a_invertir / precio_actual
             
-            logger.info(f"[ORDEN] Poder de compra disponible: ${info_cuenta['buying_power']:,.2f}")
-            logger.info(f"[ORDEN] Monto a invertir (50%): ${monto_a_invertir:,.2f}")
+            logger.info(f"[ORDEN] Efectivo disponible: ${info_cuenta['cash']:,.2f}")
+            logger.info(f"[ORDEN] Monto a invertir (10% del efectivo): ${monto_a_invertir:,.2f}")
             logger.info(f"[ORDEN] Cantidad a comprar: {cantidad_a_comprar:.6f} {TICKER}")
             logger.info(f"[ORDEN] Precio estimado: ${precio_actual:,.2f}")
             
