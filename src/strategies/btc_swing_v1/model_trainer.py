@@ -12,27 +12,34 @@ from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 from sklearn.metrics import accuracy_score, classification_report
 from typing import Optional, Tuple, Dict, List, Union
 import xgboost as xgb
-from src.config import FEATURES, TARGET
-from src.logger_config import get_logger
+from src.core.logger_config import get_logger
 
 # Obtener logger configurado
 logger = get_logger()
 
 
 def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_fin_train: str,
-                           params_optimizados: Optional[Dict] = None) -> Optional[xgb.XGBClassifier]:
+                           params_optimizados: Optional[Dict] = None,
+                           features: Optional[List[str]] = None,
+                           target: str = 'Target') -> Optional[xgb.XGBClassifier]:
     """
-    Entrena un XGBClassifier usando los FEATURES definidos en config.py.
+    Entrena un XGBClassifier usando las features especificadas.
     
     Args:
         datos: DataFrame con características y target
         fecha_inicio_train: Fecha de inicio del período de entrenamiento
         fecha_fin_train: Fecha de fin del período de entrenamiento
         params_optimizados: Diccionario con hiperparámetros optimizados (opcional)
+        features: Lista de características a usar (requerido)
+        target: Nombre de la columna objetivo (default: 'Target')
     
     Returns:
         Modelo entrenado o None si hay error
     """
+    if features is None:
+        logger.error("[ERROR] Se requiere especificar las features para entrenar el modelo")
+        return None
+        
     try:
         # Filtrar datos para el período de entrenamiento
         datos_train = datos.loc[fecha_inicio_train:fecha_fin_train].copy()
@@ -42,8 +49,8 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             return None
         
         # Preparar características y target
-        X_train = datos_train[FEATURES].copy()
-        y_train = datos_train[TARGET].copy()
+        X_train = datos_train[features].copy()
+        y_train = datos_train[target].copy()
         
         # Verificar que no hay valores nulos
         if X_train.isnull().any().any() or y_train.isnull().any():
@@ -115,25 +122,38 @@ def analizar_importancia_features(modelo: Union[RandomForestClassifier, xgb.XGBC
         return pd.DataFrame()
 
 
-def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict) -> Dict:
+def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict,
+                              features: Optional[List[str]] = None,
+                              target: str = 'Target') -> Dict:
     """
     Optimiza los hiperparámetros del RandomForestClassifier usando GridSearchCV.
     
     Args:
         datos: DataFrame con características y target (subconjunto para optimización)
         param_grid: Diccionario con la grilla de parámetros a probar
+        features: Lista de características a usar (requerido)
+        target: Nombre de la columna objetivo (default: 'Target')
     
     Returns:
         Diccionario con los mejores hiperparámetros encontrados
     """
+    if features is None:
+        logger.error("[ERROR] Se requiere especificar las features para optimizar")
+        return {
+            'n_estimators': 100,
+            'max_depth': 8,
+            'min_samples_leaf': 5,
+            'max_features': 'sqrt'
+        }
+        
     try:
         logger.info("\n[OPTIM] ===================================")
         logger.info("[OPTIM] INICIANDO OPTIMIZACIÓN DE HIPERPARÁMETROS")
         logger.info("[OPTIM] ===================================")
         
         # Preparar datos
-        X = datos[FEATURES].copy()
-        y = datos[TARGET].copy()
+        X = datos[features].copy()
+        y = datos[target].copy()
         
         # Eliminar valores nulos
         mask = ~(X.isnull().any(axis=1) | y.isnull())
@@ -221,19 +241,27 @@ def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict) -> Dict:
 
 
 def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_fin_train: str, 
-                           params_optimizados: Optional[Dict] = None) -> Optional[RandomForestClassifier]:
+                           params_optimizados: Optional[Dict] = None,
+                           features: Optional[List[str]] = None,
+                           target: str = 'Target') -> Optional[RandomForestClassifier]:
     """
-    Entrena un RandomForestClassifier usando los FEATURES definidos en config.py.
+    Entrena un RandomForestClassifier usando las features especificadas.
     
     Args:
         datos: DataFrame con características y target
         fecha_inicio_train: Fecha de inicio del período de entrenamiento
         fecha_fin_train: Fecha de fin del período de entrenamiento
         params_optimizados: Diccionario con hiperparámetros optimizados (opcional)
+        features: Lista de características a usar (requerido)
+        target: Nombre de la columna objetivo (default: 'Target')
     
     Returns:
         Modelo entrenado o None si hay error
     """
+    if features is None:
+        logger.error("[ERROR] Se requiere especificar las features para entrenar el modelo")
+        return None
+        
     try:
         # Filtrar datos para el período de entrenamiento
         datos_train = datos.loc[fecha_inicio_train:fecha_fin_train].copy()
@@ -243,8 +271,8 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             return None
         
         # Preparar características y target
-        X_train = datos_train[FEATURES].copy()
-        y_train = datos_train[TARGET].copy()
+        X_train = datos_train[features].copy()
+        y_train = datos_train[target].copy()
         
         # Verificar que no hay valores nulos
         if X_train.isnull().any().any() or y_train.isnull().any():
@@ -297,7 +325,8 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
 
 
 def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], datos: pd.DataFrame, 
-                    fecha_inicio_test: str, fecha_fin_test: str) -> Optional[pd.Series]:
+                    fecha_inicio_test: str, fecha_fin_test: str,
+                    features: Optional[List[str]] = None) -> Optional[pd.Series]:
     """
     Realiza predicciones binarias para un período específico.
     
@@ -306,10 +335,15 @@ def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], d
         datos: DataFrame con características
         fecha_inicio_test: Fecha de inicio del período de prueba
         fecha_fin_test: Fecha de fin del período de prueba
+        features: Lista de características a usar (requerido)
     
     Returns:
         Serie con predicciones binarias (0 o 1) o None si hay error
     """
+    if features is None:
+        logger.error("[ERROR] Se requiere especificar las features para predecir")
+        return None
+        
     try:
         # Filtrar datos para el período de prueba
         datos_test = datos.loc[fecha_inicio_test:fecha_fin_test].copy()
@@ -319,7 +353,7 @@ def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], d
             return None
         
         # Preparar características
-        X_test = datos_test[FEATURES].copy()
+        X_test = datos_test[features].copy()
         
         # Verificar que no hay valores nulos
         if X_test.isnull().any().any():
@@ -343,7 +377,9 @@ def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], d
 
 def guardar_modelo(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], 
                    ruta_archivo: str, 
-                   metadata: Optional[Dict] = None) -> None:
+                   metadata: Optional[Dict] = None,
+                   features: Optional[List[str]] = None,
+                   target: str = 'Target') -> None:
     """
     Guarda un modelo entrenado en el disco usando joblib.
     
@@ -351,6 +387,8 @@ def guardar_modelo(modelo: Union[RandomForestClassifier, xgb.XGBClassifier],
         modelo: Modelo entrenado (RandomForest o XGBoost)
         ruta_archivo: Ruta completa donde guardar el modelo (ej: 'models/bz_alpha_model.joblib')
         metadata: Diccionario opcional con información adicional (fecha, métricas, parámetros)
+        features: Lista de características usadas en el modelo
+        target: Nombre de la columna objetivo
     
     Returns:
         None
@@ -366,8 +404,8 @@ def guardar_modelo(modelo: Union[RandomForestClassifier, xgb.XGBClassifier],
         modelo_a_guardar = {
             'modelo': modelo,
             'metadata': metadata or {},
-            'features': FEATURES,
-            'target': TARGET
+            'features': features or [],
+            'target': target
         }
         
         # Guardar modelo usando joblib
@@ -390,12 +428,14 @@ def guardar_modelo(modelo: Union[RandomForestClassifier, xgb.XGBClassifier],
         raise
 
 
-def cargar_modelo(ruta_archivo: str) -> Union[RandomForestClassifier, xgb.XGBClassifier, None]:
+def cargar_modelo(ruta_archivo: str, 
+                  expected_features: Optional[List[str]] = None) -> Union[RandomForestClassifier, xgb.XGBClassifier, None]:
     """
     Carga un modelo previamente guardado desde el disco.
     
     Args:
         ruta_archivo: Ruta completa del archivo del modelo (ej: 'models/bz_alpha_model.joblib')
+        expected_features: Lista de features esperadas para validar compatibilidad
     
     Returns:
         Modelo cargado o None si hay error
@@ -428,10 +468,10 @@ def cargar_modelo(ruta_archivo: str) -> Union[RandomForestClassifier, xgb.XGBCla
             for key, value in metadata.items():
                 logger.info(f"        - {key}: {value}")
         
-        # Validar que las features coinciden con las actuales
-        if features != FEATURES:
-            logger.warning("[WARNING] Las features del modelo cargado no coinciden con las actuales")
-            logger.warning(f"[WARNING] Esperadas: {FEATURES}")
+        # Validar que las features coinciden con las esperadas
+        if expected_features and features != expected_features:
+            logger.warning("[WARNING] Las features del modelo cargado no coinciden con las esperadas")
+            logger.warning(f"[WARNING] Esperadas: {expected_features}")
             logger.warning(f"[WARNING] En el modelo: {features}")
         
         return modelo

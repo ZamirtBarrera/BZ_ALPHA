@@ -24,19 +24,19 @@ Baseline a superar: +133.86% (v1.1)
 import pandas as pd
 import pandas_ta as ta
 from typing import Optional
-from src.config import TARGET
-from src.logger_config import get_logger
+from src.core.logger_config import get_logger
 
 # Obtener logger configurado
 logger = get_logger()
 
 
-def crear_caracteristicas(datos: pd.DataFrame) -> Optional[pd.DataFrame]:
+def crear_caracteristicas(datos: pd.DataFrame, target_column: str = 'Target') -> Optional[pd.DataFrame]:
     """
     Crea características técnicas usando pandas-ta.
     
     Args:
         datos: DataFrame con datos OHLCV
+        target_column: Nombre de la columna objetivo (default: 'Target')
     
     Returns:
         DataFrame con características técnicas añadidas
@@ -119,7 +119,7 @@ def crear_caracteristicas(datos: pd.DataFrame) -> Optional[pd.DataFrame]:
         # VARIABLE TARGET
         # ====================================================================
         # Target: True si el precio de mañana es mayor que el de hoy
-        df[TARGET] = (df['Close'].shift(-1) > df['Close']).astype(int)
+        df[target_column] = (df['Close'].shift(-1) > df['Close']).astype(int)
         
         # ====================================================================
         # LIMPIEZA FINAL
@@ -129,15 +129,7 @@ def crear_caracteristicas(datos: pd.DataFrame) -> Optional[pd.DataFrame]:
         
         logger.info(f"[SUCCESS] Características creadas: {len(df_limpio)} registros")
         logger.info(f"[INFO] Características disponibles: {list(df_limpio.columns)}")
-        
-        # Verificar que tenemos las características requeridas
-        from src.config import FEATURES
-        caracteristicas_faltantes = [feat for feat in FEATURES if feat not in df_limpio.columns]
-        
-        if caracteristicas_faltantes:
-            logger.warning(f"[WARNING] Características faltantes: {caracteristicas_faltantes}")
-        else:
-            logger.info("[SUCCESS] Todas las características requeridas están presentes")
+        logger.info("[SUCCESS] Feature engineering completado")
         
         return df_limpio
         

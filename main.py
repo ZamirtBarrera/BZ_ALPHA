@@ -5,68 +5,115 @@ Sistema de trading algorítmico con Walk-Forward Analysis.
 Este es el orquestador principal que ejecuta todo el pipeline de BZ Alpha
 de manera modular y profesional siguiendo el plano de construcción.
 
-VERSIÓN OPTIMIZACIÓN TSL: Este script prueba múltiples valores de Trailing Stop Loss
-para encontrar el valor óptimo del parámetro.
+VERSIÓN MULTI-ACTIVO: Este script puede trabajar con diferentes activos
+cargando dinámicamente su configuración.
 """
 
 import pandas as pd
+import argparse
+import importlib
+import sys
 
 # Importar sistema de logging
-from src.logger_config import setup_logging
+from src.core.logger_config import setup_logging
 
 # Importar sistema de notificaciones
-from src.notifications import (
+from src.core.notifications import (
     enviar_notificacion_inicio,
     enviar_notificacion_exito,
     enviar_notificacion_error
 )
 
-# Importar configuraciones
-from src.config import TICKER, FECHA_INICIO, FECHA_FIN
-
-# Importar módulos del pipeline
-from src.data_manager import descargar_datos
-from src.feature_engineering import crear_caracteristicas
-from src.model_trainer import (
-    optimizar_hiperparametros, 
-    analizar_importancia_features, 
-    entrenar_modelo_ventana,
-    guardar_modelo,
-    cargar_modelo
-)
-from src.backtester import ejecutar_walk_forward_analysis, ejecutar_backtesting
-from src.config import FEATURES, MODELO_A_USAR
-from src.broker_connection import AlpacaConnection
+# Importar módulos del pipeline core
+from src.core.data_manager import descargar_datos
+from src.core.broker_connection import AlpacaConnection
 
 # Inicializar logger global
 logger = setup_logging()
 
 
-def ejecutar_pipeline_backtest() -> None:
+def cargar_configuracion_activo(asset_name: str):
+    """
+    Carga dinámicamente la configuración de un activo.
+    
+    Args:
+        asset_name: Nombre del activo (ej: 'btc_usd', 'eth_usd')
+    
+    Returns:
+        Módulo de configuración del activo
+    """
+    try:
+        logger.info(f"[CONFIG] Cargando configuración para activo: {asset_name}")
+        # Importar dinámicamente el módulo de configuración
+        asset_config = importlib.import_module(f'config.assets.{asset_name}')
+        logger.info(f"[CONFIG] ✅ Configuración cargada exitosamente")
+        return asset_config
+    except ModuleNotFoundError:
+        logger.error(f"[CONFIG] ❌ No se encontró configuración para el activo: {asset_name}")
+        logger.error(f"[CONFIG] Verifique que existe el archivo: config/assets/{asset_name}.py")
+        sys.exit(1)
+    except Exception as e:
+        logger.error(f"[CONFIG] ❌ Error cargando configuración: {str(e)}")
+        sys.exit(1)
+
+
+def cargar_estrategia(strategy_name: str):
+    """
+    Carga dinámicamente los módulos de una estrategia.
+    
+    Args:
+        strategy_name: Nombre de la estrategia (ej: 'btc_swing_v1')
+    
+    Returns:
+        Tupla con (feature_engineering, model_trainer, backtester)
+    """
+    try:
+        logger.info(f"[STRATEGY] Cargando estrategia: {strategy_name}")
+        
+        # Importar módulos de la estrategia
+        feature_engineering = importlib.import_module(f'src.strategies.{strategy_name}.feature_engineering')
+        model_trainer = importlib.import_module(f'src.strategies.{strategy_name}.model_trainer')
+        backtester = importlib.import_module(f'src.strategies.{strategy_name}.backtester')
+        
+        logger.info(f"[STRATEGY] ✅ Estrategia cargada exitosamente")
+        return feature_engineering, model_trainer, backtester
+        
+    except ModuleNotFoundError as e:
+        logger.error(f"[STRATEGY] ❌ No se encontró la estrategia: {strategy_name}")
+        logger.error(f"[STRATEGY] Error: {str(e)}")
+        sys.exit(1)
+    except Exception as e:
+        logger.error(f"[STRATEGY] ❌ Error cargando estrategia: {str(e)}")
+        sys.exit(1)
+
+
+def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str = 'btc_swing_v1') -> None:
     """
     Ejecuta el pipeline completo de backtesting de BZ Alpha.
     
-    Orquesta la ejecución completa del sistema de trading algorítmico:
-    1. Descarga y validación de datos
-    2. Creación de características técnicas
-    3. Walk-Forward Analysis
-    4. Backtesting y evaluación
-    
-    Esta función contiene toda la lógica de backtesting y optimización.
-    Para ejecutar el bot en vivo, se creará una función separada: ejecutar_bot_en_vivo()
+    Args:
+        asset_name: Nombre del activo a analizar
+        strategy_name: Nombre de la estrategia a utilizar
     """
     logger.info("*** BZ ALPHA - SISTEMA DE TRADING ALGORÍTMICO ***")
     logger.info("=" * 60)
     
+    # Cargar configuración del activo
+    asset_config = cargar_configuracion_activo(asset_name)
+    
+    # Cargar estrategia
+    feature_engineering, model_trainer, backtester = cargar_estrategia(strategy_name)
+    
     logger.info("[CONFIG] Configuración BZ Alpha:")
-    logger.info(f"   * Activo: {TICKER}")
-    logger.info(f"   * Período: {FECHA_INICIO} a {FECHA_FIN}")
+    logger.info(f"   * Activo: {asset_config.TICKER}")
+    logger.info(f"   * Estrategia: {strategy_name}")
+    logger.info(f"   * Período: {asset_config.FECHA_INICIO} a {asset_config.FECHA_FIN}")
     logger.info("   * Sistema: Walk-Forward Analysis con correcciones críticas")
     
     # ========================================================================
     # NOTIFICACIÓN: INICIO DE EJECUCIÓN
     # ========================================================================
-    enviar_notificacion_inicio(TICKER, FECHA_INICIO, FECHA_FIN)
+    enviar_notificacion_inicio(asset_config.TICKER, asset_config.FECHA_INICIO, asset_config.FECHA_FIN)
     
     try:
         # ====================================================================
@@ -76,7 +123,7 @@ def ejecutar_pipeline_backtest() -> None:
         logger.info("[STEP 1] DESCARGA DE DATOS HISTÓRICOS")
         logger.info("=" * 60)
         
-        datos_raw = descargar_datos(TICKER, FECHA_INICIO, FECHA_FIN)
+        datos_raw = descargar_datos(asset_config.TICKER, asset_config.FECHA_INICIO, asset_config.FECHA_FIN)
         if datos_raw is None or datos_raw.empty:
             logger.error("[FAIL] No se pudieron obtener los datos.")
             return
@@ -90,7 +137,7 @@ def ejecutar_pipeline_backtest() -> None:
         logger.info("[STEP 2] CREACIÓN DE CARACTERÍSTICAS TÉCNICAS")
         logger.info("=" * 60)
         
-        datos_completos = crear_caracteristicas(datos_raw)
+        datos_completos = feature_engineering.crear_caracteristicas(datos_raw, target_column=asset_config.TARGET)
         if datos_completos is None or datos_completos.empty:
             logger.error("[FAIL] No se pudieron crear las características.")
             return
@@ -128,7 +175,12 @@ def ejecutar_pipeline_backtest() -> None:
         }
         
         # Ejecutar optimización
-        best_params = optimizar_hiperparametros(datos_optimizacion, param_grid)
+        best_params = model_trainer.optimizar_hiperparametros(
+            datos_optimizacion, 
+            param_grid,
+            asset_config.FEATURES,
+            asset_config.TARGET
+        )
         
         logger.info("\n[SUCCESS] Optimización completada")
         logger.info("[INFO] Mejores parámetros a usar en Walk-Forward Analysis:")
@@ -142,7 +194,11 @@ def ejecutar_pipeline_backtest() -> None:
         logger.info("[STEP 3] WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS OPTIMIZADOS")
         logger.info("=" * 60)
         
-        predicciones_consolidadas = ejecutar_walk_forward_analysis(datos_completos, best_params)
+        predicciones_consolidadas = backtester.ejecutar_walk_forward_analysis(
+            datos_completos, 
+            best_params,
+            asset_config
+        )
         
         if predicciones_consolidadas is None or predicciones_consolidadas.empty:
             logger.error("[FAIL] Walk-Forward Analysis falló.")
@@ -164,16 +220,18 @@ def ejecutar_pipeline_backtest() -> None:
         logger.info("[IMPORTANCE] Entrenando modelo representativo para análisis...")
         logger.info(f"[IMPORTANCE] Período: {fecha_inicio_analisis.date()} a {fecha_fin_analisis.date()}")
         
-        modelo_analisis = entrenar_modelo_ventana(
+        modelo_analisis = model_trainer.entrenar_modelo_ventana(
             datos_completos,
             fecha_inicio_analisis.strftime('%Y-%m-%d'),
             fecha_fin_analisis.strftime('%Y-%m-%d'),
-            best_params
+            best_params,
+            asset_config.FEATURES,
+            asset_config.TARGET
         )
         
         if modelo_analisis is not None:
             # Analizar importancia de características
-            df_importancia = analizar_importancia_features(modelo_analisis, FEATURES)
+            df_importancia = model_trainer.analizar_importancia_features(modelo_analisis, asset_config.FEATURES)
             
             logger.info("\n[IMPORTANCE] === IMPORTANCIA DE CARACTERÍSTICAS ===")
             logger.info("[IMPORTANCE] Ranking de características (más importante → menos):\n")
@@ -220,11 +278,12 @@ def ejecutar_pipeline_backtest() -> None:
             logger.info("=" * 60)
             
             # Ejecutar backtesting con el valor de TSL actual
-            rendimiento_bz_alpha, rendimiento_buy_hold, metricas_bz = ejecutar_backtesting(
+            rendimiento_bz_alpha, rendimiento_buy_hold, metricas_bz = backtester.ejecutar_backtesting(
                 datos_completos=datos_completos,
                 predicciones=predicciones_consolidadas,
-                ticker=TICKER,
-                tsl_valor=tsl
+                ticker=asset_config.TICKER,
+                tsl_valor=tsl,
+                asset_config=asset_config
             )
             
             # Almacenar resultados
@@ -329,7 +388,7 @@ def ejecutar_pipeline_backtest() -> None:
         logger.info("=" * 80)
         
         logger.info("[MODEL] Entrenando modelo final con TODOS los datos disponibles...")
-        logger.info(f"[MODEL] Tipo de modelo: {MODELO_A_USAR}")
+        logger.info(f"[MODEL] Tipo de modelo: {asset_config.MODELO_A_USAR}")
         
         # Entrenar modelo final con todos los datos disponibles
         fecha_inicio_final = datos_completos.index[0]
@@ -339,20 +398,23 @@ def ejecutar_pipeline_backtest() -> None:
         logger.info(f"[MODEL] Total de registros: {len(datos_completos)}")
         
         # Importar también entrenar_modelo_xgboost si es necesario
-        if MODELO_A_USAR == 'XGBoost':
-            from src.model_trainer import entrenar_modelo_xgboost
-            modelo_final = entrenar_modelo_xgboost(
+        if asset_config.MODELO_A_USAR == 'XGBoost':
+            modelo_final = model_trainer.entrenar_modelo_xgboost(
                 datos_completos,
                 fecha_inicio_final.strftime('%Y-%m-%d'),
                 fecha_fin_final.strftime('%Y-%m-%d'),
-                best_params
+                best_params,
+                asset_config.FEATURES,
+                asset_config.TARGET
             )
         else:  # RandomForest
-            modelo_final = entrenar_modelo_ventana(
+            modelo_final = model_trainer.entrenar_modelo_ventana(
                 datos_completos,
                 fecha_inicio_final.strftime('%Y-%m-%d'),
                 fecha_fin_final.strftime('%Y-%m-%d'),
-                best_params
+                best_params,
+                asset_config.FEATURES,
+                asset_config.TARGET
             )
         
         if modelo_final is None:
@@ -364,8 +426,10 @@ def ejecutar_pipeline_backtest() -> None:
             from datetime import datetime
             metadata = {
                 'fecha_entrenamiento': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-                'ticker': TICKER,
-                'modelo_tipo': MODELO_A_USAR,
+                'ticker': asset_config.TICKER,
+                'asset_name': asset_name,
+                'strategy_name': strategy_name,
+                'modelo_tipo': asset_config.MODELO_A_USAR,
                 'periodo_inicio': fecha_inicio_final.strftime('%Y-%m-%d'),
                 'periodo_fin': fecha_fin_final.strftime('%Y-%m-%d'),
                 'num_registros': len(datos_completos),
@@ -373,14 +437,20 @@ def ejecutar_pipeline_backtest() -> None:
                 'mejor_rendimiento': float(mejor_rendimiento['Rendimiento_Total']),
                 'mejor_sharpe': float(mejor_sharpe['Sharpe_Ratio']),
                 'tsl_optimo': mejor_compuesto['TSL'],
-                'num_features': len(FEATURES)
+                'num_features': len(asset_config.FEATURES)
             }
             
             # Guardar modelo en disco
-            ruta_modelo = 'models/bz_alpha_model.joblib'
+            ruta_modelo = f'models/bz_alpha_model_{asset_name}.joblib'
             logger.info(f"[MODEL] Guardando modelo en: {ruta_modelo}")
             
-            guardar_modelo(modelo_final, ruta_modelo, metadata)
+            model_trainer.guardar_modelo(
+                modelo_final, 
+                ruta_modelo, 
+                metadata,
+                asset_config.FEATURES,
+                asset_config.TARGET
+            )
             
             # ====================================================================
             # VERIFICACIÓN: CARGAR EL MODELO GUARDADO
@@ -389,7 +459,7 @@ def ejecutar_pipeline_backtest() -> None:
             logger.info("[VERIFICATION] Verificando integridad del modelo guardado...")
             logger.info("-" * 80)
             
-            modelo_cargado = cargar_modelo(ruta_modelo)
+            modelo_cargado = model_trainer.cargar_modelo(ruta_modelo, asset_config.FEATURES)
             
             if modelo_cargado is not None:
                 logger.info("[VERIFICATION] ✅ Modelo cargado y verificado correctamente")
@@ -398,7 +468,7 @@ def ejecutar_pipeline_backtest() -> None:
                 # Verificar que el modelo cargado puede hacer predicciones
                 try:
                     # Tomar una muestra pequeña para probar
-                    muestra_test = datos_completos[FEATURES].tail(5)
+                    muestra_test = datos_completos[asset_config.FEATURES].tail(5)
                     predicciones_test = modelo_cargado.predict(muestra_test)
                     logger.info(f"[VERIFICATION] Test de predicción exitoso: {len(predicciones_test)} predicciones generadas")
                 except Exception as e:
@@ -414,6 +484,8 @@ def ejecutar_pipeline_backtest() -> None:
         logger.info("=" * 80)
         
         logger.info("\n[SUCCESS] Optimización completada exitosamente:")
+        logger.info(f"   * [OK] Activo: {asset_config.TICKER}")
+        logger.info(f"   * [OK] Estrategia: {strategy_name}")
         logger.info(f"   * [OK] {len(tsl_a_probar)} valores de TSL probados")
         logger.info(f"   * [OK] Mejor rendimiento encontrado: {mejor_rendimiento['Rendimiento_Total']:.2f}% (TSL {mejor_rendimiento['TSL']})")
         logger.info(f"   * [OK] Mejor Sharpe Ratio: {mejor_sharpe['Sharpe_Ratio']:.3f} (TSL {mejor_sharpe['TSL']})")
@@ -421,14 +493,14 @@ def ejecutar_pipeline_backtest() -> None:
         
         logger.info("\n[FILES] Archivos generados:")
         logger.info("   * Gráficos guardados en: charts/")
-        logger.info("   * Modelo de producción: models/bz_alpha_model.joblib")
+        logger.info(f"   * Modelo de producción: {ruta_modelo}")
         logger.info("\n[READY] ✅ Sistema BZ Alpha optimizado y listo para producción")
         
         # ====================================================================
         # NOTIFICACIÓN: FINALIZACIÓN EXITOSA
         # ====================================================================
         enviar_notificacion_exito(
-            ticker=TICKER,
+            ticker=asset_config.TICKER,
             rendimiento=mejor_rendimiento['Rendimiento_Total'],
             sharpe=mejor_sharpe['Sharpe_Ratio'],
             tsl_optimo=mejor_compuesto['TSL']
@@ -445,38 +517,37 @@ def ejecutar_pipeline_backtest() -> None:
         # NOTIFICACIÓN: ERROR CRÍTICO
         # ====================================================================
         error_mensaje = f"{type(e).__name__}: {str(e)}"
-        enviar_notificacion_error(TICKER, error_mensaje)
+        enviar_notificacion_error(asset_config.TICKER, error_mensaje)
         
         raise
 
 
-def ejecutar_bot_en_vivo() -> None:
+def ejecutar_bot_en_vivo(asset_name: str = 'btc_usd', strategy_name: str = 'btc_swing_v1') -> None:
     """
     Ejecuta el bot en modo trading en vivo (paper trading).
     
-    Este modo carga el modelo pre-entrenado y toma decisiones de trading
-    en tiempo real basándose en los datos actuales del mercado.
-    
-    FLUJO:
-    1. Envía notificación de inicio
-    2. Carga el modelo entrenado
-    3. Conecta con Alpaca (paper trading)
-    4. Obtiene datos actuales del mercado
-    5. Genera características técnicas
-    6. Hace predicción con el modelo
-    7. Registra y notifica la decisión
+    Args:
+        asset_name: Nombre del activo a operar
+        strategy_name: Nombre de la estrategia a utilizar
     """
     logger.info("=" * 80)
     logger.info("*** BZ ALPHA v1.2 - MODO TRADING EN VIVO (PAPER) ***")
     logger.info("=" * 80)
     
+    # Cargar configuración del activo
+    asset_config = cargar_configuracion_activo(asset_name)
+    
+    # Cargar estrategia
+    feature_engineering, model_trainer, backtester = cargar_estrategia(strategy_name)
+    
     # ========================================================================
     # NOTIFICACIÓN: INICIO DE EJECUCIÓN EN VIVO
     # ========================================================================
-    from src.notifications import enviar_mensaje_telegram
+    from src.core.notifications import enviar_mensaje_telegram
     enviar_mensaje_telegram(
         f"🤖 *BZ Alpha v1.2 - Bot en Vivo*\n\n"
-        f"📊 *Activo:* {TICKER}\n"
+        f"📊 *Activo:* {asset_config.TICKER}\n"
+        f"⚙️ *Estrategia:* {strategy_name}\n"
         f"⚙️ *Modo:* Paper Trading\n"
         f"🕐 *Hora:* {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
         f"_Analizando mercado para generar señal de trading..._"
@@ -490,15 +561,15 @@ def ejecutar_bot_en_vivo() -> None:
         logger.info("[PASO 1] CARGANDO MODELO PRE-ENTRENADO")
         logger.info("=" * 80)
         
-        ruta_modelo = 'models/bz_alpha_model.joblib'
-        modelo = cargar_modelo(ruta_modelo)
+        ruta_modelo = f'models/bz_alpha_model_{asset_name}.joblib'
+        modelo = model_trainer.cargar_modelo(ruta_modelo, asset_config.FEATURES)
         
         if modelo is None:
             logger.error("[ERROR] No se pudo cargar el modelo")
-            logger.error("[ERROR] Ejecute primero el pipeline de backtest para entrenar el modelo")
+            logger.error(f"[ERROR] Ejecute primero el pipeline de backtest con --asset {asset_name}")
             enviar_mensaje_telegram(
                 f"🚨 *BZ Alpha - Error*\n\n"
-                f"❌ No se pudo cargar el modelo.\n"
+                f"❌ No se pudo cargar el modelo para {asset_name}.\n"
                 f"Ejecute primero el backtest para entrenar el modelo."
             )
             return
@@ -548,7 +619,7 @@ def ejecutar_bot_en_vivo() -> None:
         
         # Verificar si tenemos una posición abierta en el ticker actual
         posiciones = alpaca.obtener_posiciones()
-        ticker_sin_guion = TICKER.replace('-', '')  # BTCUSD para Alpaca
+        ticker_sin_guion = asset_config.TICKER.replace('-', '')  # BTCUSD para Alpaca
         tenemos_posicion = False
         posicion_actual = None
         
@@ -557,7 +628,7 @@ def ejecutar_bot_en_vivo() -> None:
                 if pos['symbol'] == ticker_sin_guion:
                     tenemos_posicion = True
                     posicion_actual = pos
-                    logger.info(f"[POSICIÓN] ✅ Posición ABIERTA detectada en {TICKER}")
+                    logger.info(f"[POSICIÓN] ✅ Posición ABIERTA detectada en {asset_config.TICKER}")
                     logger.info(f"[POSICIÓN]    - Cantidad: {pos['qty']:.6f}")
                     logger.info(f"[POSICIÓN]    - Precio de entrada: ${pos['avg_entry_price']:,.2f}")
                     logger.info(f"[POSICIÓN]    - Valor actual: ${pos['market_value']:,.2f}")
@@ -565,7 +636,7 @@ def ejecutar_bot_en_vivo() -> None:
                     break
         
         if not tenemos_posicion:
-            logger.info(f"[POSICIÓN] 🔵 SIN POSICIÓN en {TICKER}")
+            logger.info(f"[POSICIÓN] 🔵 SIN POSICIÓN en {asset_config.TICKER}")
             logger.info(f"[POSICIÓN] Estamos completamente en efectivo")
         
         # ====================================================================
@@ -575,17 +646,17 @@ def ejecutar_bot_en_vivo() -> None:
         logger.info("[PASO 4] OBTENIENDO DATOS DEL MERCADO")
         logger.info("=" * 80)
         
-        precio_actual = alpaca.obtener_ultimo_precio(TICKER)
+        precio_actual = alpaca.obtener_ultimo_precio(asset_config.TICKER)
         
         if precio_actual is None:
-            logger.error(f"[ERROR] No se pudo obtener el precio de {TICKER}")
+            logger.error(f"[ERROR] No se pudo obtener el precio de {asset_config.TICKER}")
             enviar_mensaje_telegram(
                 f"🚨 *BZ Alpha - Error*\n\n"
-                f"❌ No se pudo obtener el precio de {TICKER}."
+                f"❌ No se pudo obtener el precio de {asset_config.TICKER}."
             )
             return
         
-        logger.info(f"[MERCADO] Precio actual de {TICKER}: ${precio_actual:,.2f}")
+        logger.info(f"[MERCADO] Precio actual de {asset_config.TICKER}: ${precio_actual:,.2f}")
         
         # ====================================================================
         # PASO 5: OBTENER DATOS HISTÓRICOS RECIENTES
@@ -600,9 +671,9 @@ def ejecutar_bot_en_vivo() -> None:
         fecha_fin = datetime.now().strftime('%Y-%m-%d')
         fecha_inicio = (datetime.now() - timedelta(days=365)).strftime('%Y-%m-%d')
         
-        logger.info(f"[DATA] Descargando {TICKER} desde {fecha_inicio} hasta {fecha_fin}")
+        logger.info(f"[DATA] Descargando {asset_config.TICKER} desde {fecha_inicio} hasta {fecha_fin}")
         
-        datos_recientes = descargar_datos(TICKER, fecha_inicio, fecha_fin)
+        datos_recientes = descargar_datos(asset_config.TICKER, fecha_inicio, fecha_fin)
         
         if datos_recientes is None or datos_recientes.empty:
             logger.error("[ERROR] No se pudieron obtener datos históricos")
@@ -617,21 +688,21 @@ def ejecutar_bot_en_vivo() -> None:
         logger.info("[PASO 6] GENERANDO CARACTERÍSTICAS TÉCNICAS")
         logger.info("=" * 80)
         
-        datos_con_features = crear_caracteristicas(datos_recientes)
+        datos_con_features = feature_engineering.crear_caracteristicas(datos_recientes, target_column=asset_config.TARGET)
         
         if datos_con_features is None or datos_con_features.empty:
             logger.error("[ERROR] No se pudieron generar características")
             return
         
         # Obtener las características del último día disponible
-        ultimas_features = datos_con_features[FEATURES].iloc[-1:].copy()
+        ultimas_features = datos_con_features[asset_config.FEATURES].iloc[-1:].copy()
         
         logger.info("[FEATURES] ✅ Características generadas para el último día")
         logger.info(f"[FEATURES] Fecha de las features: {datos_con_features.index[-1].date()}")
         
         # Mostrar valores de las características
         logger.info("[FEATURES] Valores de las características:")
-        for feature in FEATURES:
+        for feature in asset_config.FEATURES:
             valor = ultimas_features[feature].values[0]
             logger.info(f"           - {feature}: {valor:.4f}")
         
@@ -696,11 +767,11 @@ def ejecutar_bot_en_vivo() -> None:
             
             logger.info(f"[ORDEN] Efectivo disponible: ${info_cuenta['cash']:,.2f}")
             logger.info(f"[ORDEN] Monto a invertir (10% del efectivo): ${monto_a_invertir:,.2f}")
-            logger.info(f"[ORDEN] Cantidad a comprar: {cantidad_a_comprar:.6f} {TICKER}")
+            logger.info(f"[ORDEN] Cantidad a comprar: {cantidad_a_comprar:.6f} {asset_config.TICKER}")
             logger.info(f"[ORDEN] Precio estimado: ${precio_actual:,.2f}")
             
             # Enviar orden de compra
-            resultado_orden = alpaca.enviar_orden_mercado(TICKER, cantidad_a_comprar, 'buy')
+            resultado_orden = alpaca.enviar_orden_mercado(asset_config.TICKER, cantidad_a_comprar, 'buy')
             
             if resultado_orden:
                 orden_ejecutada = True
@@ -712,7 +783,7 @@ def ejecutar_bot_en_vivo() -> None:
                 
                 mensaje_notificacion = (
                     f"🟢 *ORDEN DE COMPRA EJECUTADA*\n\n"
-                    f"📊 *Activo:* {TICKER}\n"
+                    f"📊 *Activo:* {asset_config.TICKER}\n"
                     f"💰 *Precio:* ${precio_actual:,.2f}\n"
                     f"📈 *Cantidad:* {cantidad_a_comprar:.6f}\n"
                     f"💵 *Valor:* ${monto_a_invertir:,.2f}\n"
@@ -726,7 +797,7 @@ def ejecutar_bot_en_vivo() -> None:
                 mensaje_notificacion = (
                     f"🚨 *ERROR EN ORDEN DE COMPRA*\n\n"
                     f"❌ No se pudo ejecutar la orden de compra.\n"
-                    f"📊 *Activo:* {TICKER}\n\n"
+                    f"📊 *Activo:* {asset_config.TICKER}\n\n"
                     f"Revisa los logs para más detalles."
                 )
         
@@ -740,7 +811,7 @@ def ejecutar_bot_en_vivo() -> None:
             accion_realizada = "HOLD - MANTENEMOS POSICIÓN"
             mensaje_notificacion = (
                 f"🔵 *HOLD: MANTENEMOS POSICIÓN ABIERTA*\n\n"
-                f"📊 *Activo:* {TICKER}\n"
+                f"📊 *Activo:* {asset_config.TICKER}\n"
                 f"💰 *Precio actual:* ${precio_actual:,.2f}\n"
                 f"📊 *Cantidad:* {posicion_actual['qty']:.6f}\n"
                 f"💵 *Valor posición:* ${posicion_actual['market_value']:,.2f}\n"
@@ -760,7 +831,7 @@ def ejecutar_bot_en_vivo() -> None:
             logger.info(f"[POSICIÓN] P&L estimado: ${posicion_actual['unrealized_pl']:,.2f}")
             
             # Cerrar posición
-            resultado_cierre = alpaca.cerrar_posicion(TICKER)
+            resultado_cierre = alpaca.cerrar_posicion(asset_config.TICKER)
             
             if resultado_cierre:
                 orden_ejecutada = True
@@ -770,7 +841,7 @@ def ejecutar_bot_en_vivo() -> None:
                 mensaje_notificacion = (
                     f"🔴 *ORDEN DE VENTA EJECUTADA*\n"
                     f"*(Cierre de posición)*\n\n"
-                    f"📊 *Activo:* {TICKER}\n"
+                    f"📊 *Activo:* {asset_config.TICKER}\n"
                     f"💰 *Precio:* ${precio_actual:,.2f}\n"
                     f"📉 *Cantidad cerrada:* {posicion_actual['qty']:.6f}\n"
                     f"💵 *Precio entrada:* ${posicion_actual['avg_entry_price']:,.2f}\n"
@@ -785,7 +856,7 @@ def ejecutar_bot_en_vivo() -> None:
                 mensaje_notificacion = (
                     f"🚨 *ERROR AL CERRAR POSICIÓN*\n\n"
                     f"❌ No se pudo cerrar la posición.\n"
-                    f"📊 *Activo:* {TICKER}\n\n"
+                    f"📊 *Activo:* {asset_config.TICKER}\n\n"
                     f"Revisa los logs para más detalles."
                 )
         
@@ -798,7 +869,7 @@ def ejecutar_bot_en_vivo() -> None:
             accion_realizada = "FLAT - FUERA DEL MERCADO"
             mensaje_notificacion = (
                 f"🔵 *FLAT: NOS MANTENEMOS FUERA DEL MERCADO*\n\n"
-            f"📊 *Activo:* {TICKER}\n"
+                f"📊 *Activo:* {asset_config.TICKER}\n"
                 f"💰 *Precio actual:* ${precio_actual:,.2f}\n"
                 f"💵 *Efectivo:* ${info_cuenta['cash']:,.2f}\n\n"
                 f"⚪ La señal es NO COMPRAR y no tenemos posición.\n"
@@ -831,6 +902,8 @@ def ejecutar_bot_en_vivo() -> None:
         logger.info("=" * 80)
         
         logger.info(f"[SUCCESS] ✅ Bot ejecutado exitosamente")
+        logger.info(f"[SUCCESS] Activo: {asset_config.TICKER}")
+        logger.info(f"[SUCCESS] Estrategia: {strategy_name}")
         logger.info(f"[SUCCESS] Señal del modelo: {decision_final}")
         logger.info(f"[SUCCESS] Acción realizada: {accion_realizada}")
         logger.info(f"[SUCCESS] Precio de referencia: ${precio_actual:,.2f}")
@@ -872,14 +945,61 @@ def ejecutar_bot_en_vivo() -> None:
 def main() -> None:
     """
     Punto de entrada principal del sistema BZ Alpha.
-    
-    Esta función decide qué pipeline ejecutar:
-    - Backtesting y optimización
-    - Trading en vivo (paper trading)
+    Parsea argumentos de línea de comando y ejecuta el pipeline correspondiente.
     """
-    # CAMBIAR ENTRE MODOS:
-    # ejecutar_pipeline_backtest()  # Para entrenar y optimizar
-    ejecutar_bot_en_vivo()          # Para trading en vivo
+    parser = argparse.ArgumentParser(
+        description='BZ Alpha - Sistema de Trading Algorítmico Multi-Activo',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Ejemplos de uso:
+  # Ejecutar backtest para BTC con estrategia por defecto
+  python main.py --asset btc_usd --mode backtest
+  
+  # Ejecutar bot en vivo para BTC
+  python main.py --asset btc_usd --mode live
+  
+  # Ejecutar con activo y estrategia personalizada
+  python main.py --asset eth_usd --strategy eth_swing_v1 --mode backtest
+        """
+    )
+    
+    parser.add_argument(
+        '--asset',
+        type=str,
+        default='btc_usd',
+        help='Nombre del activo a operar (default: btc_usd). Debe existir config/assets/<asset>.py'
+    )
+    
+    parser.add_argument(
+        '--strategy',
+        type=str,
+        default='btc_swing_v1',
+        help='Nombre de la estrategia a utilizar (default: btc_swing_v1). Debe existir src/strategies/<strategy>/'
+    )
+    
+    parser.add_argument(
+        '--mode',
+        type=str,
+        choices=['backtest', 'live'],
+        default='backtest',
+        help='Modo de ejecución: backtest (entrenar y optimizar) o live (trading en vivo)'
+    )
+    
+    args = parser.parse_args()
+    
+    logger.info("=" * 80)
+    logger.info("BZ ALPHA - SISTEMA DE TRADING ALGORÍTMICO")
+    logger.info("=" * 80)
+    logger.info(f"[ARGS] Activo: {args.asset}")
+    logger.info(f"[ARGS] Estrategia: {args.strategy}")
+    logger.info(f"[ARGS] Modo: {args.mode}")
+    logger.info("=" * 80)
+    
+    # Ejecutar el modo correspondiente
+    if args.mode == 'backtest':
+        ejecutar_pipeline_backtest(asset_name=args.asset, strategy_name=args.strategy)
+    else:  # live
+        ejecutar_bot_en_vivo(asset_name=args.asset, strategy_name=args.strategy)
 
 
 if __name__ == "__main__":

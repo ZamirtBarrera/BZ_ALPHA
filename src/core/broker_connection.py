@@ -15,7 +15,7 @@ IMPORTANTE: Este módulo usa la librería moderna alpaca-py (no alpaca-trade-api
 import os
 from typing import Optional, Dict, Any
 from datetime import datetime, timedelta
-from src.logger_config import get_logger
+from src.core.logger_config import get_logger
 
 # Obtener logger configurado
 logger = get_logger()

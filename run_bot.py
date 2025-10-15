@@ -4,7 +4,7 @@ Este script mantiene el bot en ejecución continua y programa la ejecución
 automática de la lógica de trading todos los días a una hora específica.
 
 USO:
-    python run_bot.py
+    python run_bot.py --asset btc_usd --strategy btc_swing_v1
 
 El script permanecerá en ejecución indefinidamente, ejecutando el bot
 diariamente a la hora programada (por defecto 17:00 hora del Este / 21:00 UTC).
@@ -14,9 +14,10 @@ Para detener el bot: Ctrl+C (o cerrar la terminal)
 
 import schedule
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 import sys
 import os
+import argparse
 
 # Añadir el directorio actual al path para poder importar main
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -24,8 +25,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Importar la función del bot y el sistema de logging
 from main import ejecutar_bot_en_vivo
 from dotenv import load_dotenv
-from src.logger_config import setup_logging
-from src.notifications import enviar_mensaje_telegram
+from src.core.logger_config import setup_logging
+from src.core.notifications import enviar_mensaje_telegram
 
 # Configurar logger
 logger = setup_logging()
@@ -46,22 +47,28 @@ HORA_EJECUCION = "17:00"  # 5:00 PM hora local
 # ET = timezone('America/New_York')
 
 
-def ejecutar_bot_con_manejo_errores():
+def ejecutar_bot_con_manejo_errores(asset_name: str, strategy_name: str):
     """
     Wrapper que ejecuta el bot con manejo robusto de errores.
     
     Esta función envuelve la ejecución del bot para asegurar que
     si ocurre un error, el scheduler pueda continuar funcionando
     y el bot se ejecutará nuevamente al día siguiente.
+    
+    Args:
+        asset_name: Nombre del activo a operar
+        strategy_name: Nombre de la estrategia a utilizar
     """
     try:
         logger.info("=" * 80)
         logger.info("🤖 SCHEDULER: Iniciando ejecución programada del bot")
         logger.info("=" * 80)
+        logger.info(f"[SCHEDULER] Activo: {asset_name}")
+        logger.info(f"[SCHEDULER] Estrategia: {strategy_name}")
         logger.info(f"[SCHEDULER] Hora de ejecución: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         
         # Ejecutar el bot en vivo
-        ejecutar_bot_en_vivo()
+        ejecutar_bot_en_vivo(asset_name=asset_name, strategy_name=strategy_name)
         
         logger.info("=" * 80)
         logger.info("✅ SCHEDULER: Ejecución programada completada exitosamente")
@@ -88,7 +95,9 @@ def ejecutar_bot_con_manejo_errores():
         try:
             enviar_mensaje_telegram(
                 f"🚨 *BZ Alpha - Error en Ejecución Programada*\n\n"
-                f"❌ Error: {str(e)[:150]}\n\n"
+                f"📊 *Activo:* {asset_name}\n"
+                f"⚙️ *Estrategia:* {strategy_name}\n"
+                f"❌ *Error:* {str(e)[:150]}\n\n"
                 f"🔄 El bot intentará ejecutarse nuevamente mañana a las {HORA_EJECUCION}.\n\n"
                 f"🔍 Revisa los logs para más detalles."
             )
@@ -98,7 +107,7 @@ def ejecutar_bot_con_manejo_errores():
         logger.info(f"[SCHEDULER] El scheduler continuará activo. Próxima ejecución: Mañana a las {HORA_EJECUCION}")
 
 
-def iniciar_scheduler():
+def iniciar_scheduler(asset_name: str, strategy_name: str):
     """
     Configura e inicia el scheduler para ejecución automática diaria.
     
@@ -106,11 +115,17 @@ def iniciar_scheduler():
     - El usuario lo detenga con Ctrl+C
     - Ocurra un error crítico del sistema
     - Se cierre la terminal
+    
+    Args:
+        asset_name: Nombre del activo a operar
+        strategy_name: Nombre de la estrategia a utilizar
     """
     logger.info("=" * 80)
     logger.info("🚀 BZ ALPHA - SISTEMA DE EJECUCIÓN AUTOMÁTICA")
     logger.info("=" * 80)
-    logger.info(f"[SCHEDULER] Versión: BZ Alpha v1.2")
+    logger.info(f"[SCHEDULER] Versión: BZ Alpha v1.2 (Multi-Asset)")
+    logger.info(f"[SCHEDULER] Activo: {asset_name}")
+    logger.info(f"[SCHEDULER] Estrategia: {strategy_name}")
     logger.info(f"[SCHEDULER] Modo: Trading Automatizado")
     logger.info(f"[SCHEDULER] Hora programada: {HORA_EJECUCION} (hora local)")
     logger.info(f"[SCHEDULER] Frecuencia: Diaria")
@@ -118,6 +133,8 @@ def iniciar_scheduler():
     # Notificar inicio del scheduler
     enviar_mensaje_telegram(
         f"🚀 *BZ Alpha - Scheduler Iniciado*\n\n"
+        f"📊 *Activo:* {asset_name}\n"
+        f"⚙️ *Estrategia:* {strategy_name}\n"
         f"⏰ *Hora programada:* {HORA_EJECUCION} diario\n"
         f"🤖 *Estado:* Activo y esperando\n"
         f"📅 *Próxima ejecución:* Hoy a las {HORA_EJECUCION}\n\n"
@@ -126,7 +143,11 @@ def iniciar_scheduler():
     )
     
     # Configurar la tarea programada
-    schedule.every().day.at(HORA_EJECUCION).do(ejecutar_bot_con_manejo_errores)
+    schedule.every().day.at(HORA_EJECUCION).do(
+        ejecutar_bot_con_manejo_errores, 
+        asset_name=asset_name, 
+        strategy_name=strategy_name
+    )
     
     logger.info(f"[SCHEDULER] ✅ Tarea programada configurada exitosamente")
     logger.info(f"[SCHEDULER] El bot se ejecutará automáticamente cada día a las {HORA_EJECUCION}")
@@ -139,7 +160,6 @@ def iniciar_scheduler():
     logger.info("")
     
     # Calcular tiempo hasta la próxima ejecución
-    from datetime import datetime, timedelta
     ahora = datetime.now()
     hora_objetivo = datetime.strptime(HORA_EJECUCION, "%H:%M").time()
     proxima_ejecucion = datetime.combine(ahora.date(), hora_objetivo)
@@ -170,6 +190,7 @@ def iniciar_scheduler():
             contador_ciclos += 1
             if contador_ciclos >= LOG_CADA_N_CICLOS:
                 logger.info(f"[SCHEDULER] ❤️ Heartbeat: Scheduler activo - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+                logger.info(f"[SCHEDULER] Activo: {asset_name} | Estrategia: {strategy_name}")
                 logger.info(f"[SCHEDULER] Próxima ejecución: {proxima_ejecucion.strftime('%Y-%m-%d %H:%M:%S')}")
                 contador_ciclos = 0
             
@@ -182,14 +203,17 @@ def iniciar_scheduler():
         logger.info("🛑 SCHEDULER DETENIDO POR EL USUARIO")
         logger.info("=" * 80)
         logger.info("[SCHEDULER] El bot ha sido detenido manualmente")
-        logger.info("[SCHEDULER] Para reactivar, ejecute nuevamente: python run_bot.py")
+        logger.info(f"[SCHEDULER] Para reactivar, ejecute nuevamente: python run_bot.py --asset {asset_name} --strategy {strategy_name}")
         
         # Notificar detención
         enviar_mensaje_telegram(
             f"🛑 *BZ Alpha - Scheduler Detenido*\n\n"
             f"El bot ha sido detenido manualmente.\n\n"
+            f"*Configuración:*\n"
+            f"📊 Activo: {asset_name}\n"
+            f"⚙️ Estrategia: {strategy_name}\n\n"
             f"Para reactivarlo, ejecuta:\n"
-            f"`python run_bot.py`"
+            f"`python run_bot.py --asset {asset_name} --strategy {strategy_name}`"
         )
         
     except Exception as e:
@@ -206,7 +230,9 @@ def iniciar_scheduler():
         enviar_mensaje_telegram(
             f"💥 *BZ Alpha - Scheduler Crítico*\n\n"
             f"❌ El scheduler ha fallado y se detendrá.\n\n"
-            f"Error: {str(e)[:100]}\n\n"
+            f"📊 *Activo:* {asset_name}\n"
+            f"⚙️ *Estrategia:* {strategy_name}\n"
+            f"❌ *Error:* {str(e)[:100]}\n\n"
             f"🔧 Se requiere intervención manual.\n"
             f"Revisa los logs y reinicia el scheduler."
         )
@@ -218,13 +244,44 @@ def main():
     """
     Punto de entrada principal del script de scheduling.
     """
+    parser = argparse.ArgumentParser(
+        description='BZ Alpha - Script de Ejecución Automática (Multi-Asset)',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Ejemplos de uso:
+  # Ejecutar scheduler para BTC con estrategia por defecto
+  python run_bot.py --asset btc_usd
+  
+  # Ejecutar con activo y estrategia personalizada
+  python run_bot.py --asset eth_usd --strategy eth_swing_v1
+        """
+    )
+    
+    parser.add_argument(
+        '--asset',
+        type=str,
+        default='btc_usd',
+        help='Nombre del activo a operar (default: btc_usd). Debe existir config/assets/<asset>.py'
+    )
+    
+    parser.add_argument(
+        '--strategy',
+        type=str,
+        default='btc_swing_v1',
+        help='Nombre de la estrategia a utilizar (default: btc_swing_v1). Debe existir src/strategies/<strategy>/'
+    )
+    
+    args = parser.parse_args()
+    
     print("=" * 80)
-    print("  BZ ALPHA v1.2 - Sistema de Trading Automatizado")
+    print("  BZ ALPHA v1.2 - Sistema de Trading Automatizado (Multi-Asset)")
     print("=" * 80)
     print()
     print("  🤖 Iniciando scheduler de ejecución automática...")
     print()
     print("  ⚙️  Configuración:")
+    print(f"     - Activo: {args.asset}")
+    print(f"     - Estrategia: {args.strategy}")
     print(f"     - Ejecución diaria a las {HORA_EJECUCION}")
     print(f"     - Modo: Paper Trading en Alpaca")
     print(f"     - Notificaciones: Telegram")
@@ -237,9 +294,8 @@ def main():
     print()
     
     # Iniciar el scheduler
-    iniciar_scheduler()
+    iniciar_scheduler(asset_name=args.asset, strategy_name=args.strategy)
 
 
 if __name__ == "__main__":
     main()
-

@@ -6,7 +6,7 @@ Módulo para descarga y gestión de datos financieros.
 import pandas as pd
 import yfinance as yf
 from typing import Optional
-from src.logger_config import get_logger
+from src.core.logger_config import get_logger
 
 # Obtener logger configurado
 logger = get_logger()

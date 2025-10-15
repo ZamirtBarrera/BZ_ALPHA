@@ -10,7 +10,7 @@ y decisiones de trading importantes.
 import os
 import asyncio
 from typing import Optional
-from src.logger_config import get_logger
+from src.core.logger_config import get_logger
 
 # Obtener logger configurado
 logger = get_logger()

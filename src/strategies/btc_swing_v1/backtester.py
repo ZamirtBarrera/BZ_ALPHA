@@ -24,15 +24,13 @@ from typing import Optional, Tuple
 import os
 
 from typing import Dict
-from src.config import TRAIN_WINDOW_SIZE, TEST_WINDOW_SIZE, COSTOS_TRANSACCION, MODELO_A_USAR, TRAILING_STOP_PCT
-from src.logger_config import get_logger
+from src.core.logger_config import get_logger
 
 # Obtener logger configurado
 logger = get_logger()
 
 # Constante para capital inicial
 CAPITAL_INICIAL = 10000
-from src.model_trainer import entrenar_modelo_ventana, entrenar_modelo_xgboost, predecir_ventana
 
 
 def calcular_metricas_rendimiento(retornos: pd.Series) -> dict:
@@ -161,20 +159,29 @@ def generar_grafico_backtesting(equity_bz: pd.Series, equity_bh: pd.Series,
 
 
 def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame, 
-                                   params_optimizados: Optional[Dict] = None) -> Optional[pd.Series]:
+                                   params_optimizados: Optional[Dict] = None,
+                                   asset_config = None) -> Optional[pd.Series]:
     """
     Ejecuta Walk-Forward Analysis para generar predicciones out-of-sample.
     
     Args:
         datos_completos: DataFrame con todas las características y target
         params_optimizados: Diccionario con hiperparámetros optimizados (opcional)
+        asset_config: Módulo de configuración del activo (requerido)
     
     Returns:
         Serie consolidada con todas las predicciones out-of-sample
     """
+    if asset_config is None:
+        logger.error("[ERROR] Se requiere especificar la configuración del activo")
+        return None
+        
+    # Importar módulos de model_trainer
+    from src.strategies.btc_swing_v1.model_trainer import entrenar_modelo_ventana, entrenar_modelo_xgboost, predecir_ventana
+    
     try:
         logger.info("[WFA] Iniciando Walk-Forward Analysis...")
-        logger.info(f"[WFA] Modelo seleccionado: {MODELO_A_USAR}")
+        logger.info(f"[WFA] Modelo seleccionado: {asset_config.MODELO_A_USAR}")
         
         # Lista para almacenar todas las predicciones
         todas_predicciones = []
@@ -185,25 +192,25 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
         fecha_fin = fechas[-1]
         
         logger.info(f"[WFA] Período total: {fecha_inicio.date()} a {fecha_fin.date()}")
-        logger.info(f"[WFA] Ventana entrenamiento: {TRAIN_WINDOW_SIZE} días")
-        logger.info(f"[WFA] Ventana prueba: {TEST_WINDOW_SIZE} días")
+        logger.info(f"[WFA] Ventana entrenamiento: {asset_config.TRAIN_WINDOW_SIZE} días")
+        logger.info(f"[WFA] Ventana prueba: {asset_config.TEST_WINDOW_SIZE} días")
         
         # Calcular fecha de inicio para Walk-Forward (necesitamos datos suficientes para entrenar)
-        fecha_inicio_wfa = fecha_inicio + timedelta(days=TRAIN_WINDOW_SIZE)
+        fecha_inicio_wfa = fecha_inicio + timedelta(days=asset_config.TRAIN_WINDOW_SIZE)
         
         ventana_actual = 1
         fecha_actual = fecha_inicio_wfa
         
-        while fecha_actual <= fecha_fin - timedelta(days=TEST_WINDOW_SIZE):
+        while fecha_actual <= fecha_fin - timedelta(days=asset_config.TEST_WINDOW_SIZE):
             logger.info(f"\n[WFA] === VENTANA {ventana_actual} ===")
             
             # Definir período de entrenamiento
             fecha_fin_train = fecha_actual
-            fecha_inicio_train = fecha_fin_train - timedelta(days=TRAIN_WINDOW_SIZE)
+            fecha_inicio_train = fecha_fin_train - timedelta(days=asset_config.TRAIN_WINDOW_SIZE)
             
             # Definir período de prueba
             fecha_inicio_test = fecha_actual + timedelta(days=1)
-            fecha_fin_test = fecha_inicio_test + timedelta(days=TEST_WINDOW_SIZE - 1)
+            fecha_fin_test = fecha_inicio_test + timedelta(days=asset_config.TEST_WINDOW_SIZE - 1)
             
             # Asegurar que no excedemos los datos disponibles
             if fecha_fin_test > fecha_fin:
@@ -213,19 +220,23 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
             logger.info(f"[WFA] Prueba: {fecha_inicio_test.date()} a {fecha_fin_test.date()}")
             
             # Entrenar modelo para esta ventana según configuración
-            if MODELO_A_USAR == 'XGBoost':
+            if asset_config.MODELO_A_USAR == 'XGBoost':
                 modelo = entrenar_modelo_xgboost(
                     datos_completos, 
                     fecha_inicio_train.strftime('%Y-%m-%d'),
                     fecha_fin_train.strftime('%Y-%m-%d'),
-                    params_optimizados
+                    params_optimizados,
+                    asset_config.FEATURES,
+                    asset_config.TARGET
                 )
             else:  # RandomForest
                 modelo = entrenar_modelo_ventana(
                     datos_completos, 
                     fecha_inicio_train.strftime('%Y-%m-%d'),
                     fecha_fin_train.strftime('%Y-%m-%d'),
-                    params_optimizados
+                    params_optimizados,
+                    asset_config.FEATURES,
+                    asset_config.TARGET
                 )
             
             if modelo is None:
@@ -239,7 +250,8 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
                 modelo,
                 datos_completos,
                 fecha_inicio_test.strftime('%Y-%m-%d'),
-                fecha_fin_test.strftime('%Y-%m-%d')
+                fecha_fin_test.strftime('%Y-%m-%d'),
+                asset_config.FEATURES
             )
             
             if predicciones_ventana is not None and len(predicciones_ventana) > 0:
@@ -249,7 +261,7 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
                 logger.warning(f"[WFA] No se generaron predicciones para ventana {ventana_actual}")
             
             # Avanzar a la siguiente ventana
-            fecha_actual += timedelta(days=TEST_WINDOW_SIZE)
+            fecha_actual += timedelta(days=asset_config.TEST_WINDOW_SIZE)
             ventana_actual += 1
         
         # Consolidar todas las predicciones
@@ -271,7 +283,8 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
         return None
         
 
-def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series, ticker: str, tsl_valor: Optional[float] = None) -> Tuple[float, float, dict]:
+def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series, ticker: str, 
+                         tsl_valor: Optional[float] = None, asset_config = None) -> Tuple[float, float, dict]:
     """
     Ejecuta backtesting con las predicciones out-of-sample y Trailing Stop Loss dinámico.
     
@@ -284,14 +297,19 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
         datos_completos: DataFrame con datos completos
         predicciones: Serie con predicciones out-of-sample (0 o 1)
         ticker: Símbolo del activo
-        tsl_valor: Valor opcional del Trailing Stop Loss (si no se pasa, usa el de config.py)
+        tsl_valor: Valor opcional del Trailing Stop Loss (si no se pasa, usa el de config)
+        asset_config: Módulo de configuración del activo (requerido)
     
     Returns:
         Tupla con (rendimiento_bz_alpha, rendimiento_buy_hold, metricas_bz)
     """
     # <--- INICIO DEL BLOQUE DE REEMPLAZO --->
+    if asset_config is None:
+        logger.error("[ERROR] Se requiere especificar la configuración del activo")
+        return 0.0, 0.0, {}
+        
     # Usar el valor personalizado o el por defecto
-    tsl_a_usar = tsl_valor if tsl_valor is not None else TRAILING_STOP_PCT
+    tsl_a_usar = tsl_valor if tsl_valor is not None else asset_config.TRAILING_STOP_PCT
     
     logger.info("\n" + "=" * 70)
     logger.info(f"[BACKTEST] EJECUTANDO SIMULACIÓN FINAL CON TRAILING STOP ({tsl_a_usar:.0%})")
@@ -318,7 +336,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                 nivel_tsl = precio_maximo_trade * (1 - tsl_a_usar)
                 if precio_actual < nivel_tsl or signal == 0:
                     capital *= (precio_actual / precio_entrada)
-                    capital *= (1 - COSTOS_TRANSACCION)
+                    capital *= (1 - asset_config.COSTOS_TRANSACCION)
                     en_posicion = False
 
             # Lógica de Entrada
@@ -326,7 +344,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                 en_posicion = True
                 precio_entrada = precio_actual
                 precio_maximo_trade = precio_actual
-                capital *= (1 - COSTOS_TRANSACCION)
+                capital *= (1 - asset_config.COSTOS_TRANSACCION)
                 num_operaciones += 1
 
             # Actualizar el valor del portafolio para el día
