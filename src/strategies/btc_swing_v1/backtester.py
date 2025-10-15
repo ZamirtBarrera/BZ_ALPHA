@@ -1,20 +1,29 @@
 """
-BZ Alpha - Backtester v1.1
+BZ Alpha - Backtester v3.0 (GUARDIÁN DE RIESGO)
 Módulo crítico para Walk-Forward Analysis y Backtesting.
 
-CONFIGURACIÓN OPTIMIZADA
-========================
+VERSIÓN 3.0: GESTIÓN DE RIESGO DINÁMICO
+========================================
 - Estrategia: Long-Only con Walk-Forward Analysis
 - Trailing Stop Loss: 20% (optimizado mediante experimentación)
+- Tamaño de Posición Dinámico: Basado en ATR (NUEVO)
 - Sin look-ahead bias: Predicciones out-of-sample con shift
 - Simulación realista: Costos de transacción incluidos
-- Rendimiento validado: +133.86% | Sharpe: 0.393 | Max DD: -70.54%
 
 CORRECCIONES CRÍTICAS IMPLEMENTADAS
 ====================================
 ✓ Corrección #1: Predicciones con shift(1) para evitar look-ahead bias
 ✓ Corrección #2: Simulación realista sin .clip()
 ✓ Corrección #3: TSL dinámico desde precio_maximo_trade
+✓ Corrección #4: Tamaño de posición dinámico basado en volatilidad (ATR)
+✓ Corrección #5: Contabilidad de venta corregida - SUMAR efectivo en vez de REEMPLAZAR
+
+GUARDIÁN DE RIESGO v3.0
+========================
+El backtester ahora ajusta el tamaño de posición dinámicamente:
+- ATR > Cuantil 75 (Alta volatilidad) → Risk Factor: 5%
+- ATR < Cuantil 25 (Baja volatilidad) → Risk Factor: 12%
+- ATR en rango normal → Risk Factor: 10%
 """
 
 import pandas as pd
@@ -241,7 +250,7 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
             
             if modelo is None:
                 logger.error(f"[WFA] Error entrenando modelo en ventana {ventana_actual}")
-                fecha_actual += timedelta(days=TEST_WINDOW_SIZE)
+                fecha_actual += timedelta(days=asset_config.TEST_WINDOW_SIZE)
                 ventana_actual += 1
                 continue
             
@@ -319,45 +328,236 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
         backtest_df = datos_completos.loc[predicciones.index].copy()
         backtest_df['Signal'] = predicciones.shift(1)
         backtest_df.dropna(subset=['Signal'], inplace=True)
+        
+        logger.info(f"[CONFIGURACIÓN] Capital inicial: ${CAPITAL_INICIAL:,.2f}")
+        logger.info(f"[CONFIGURACIÓN] Trailing Stop Loss: {tsl_a_usar:.0%}")
+        logger.info(f"[CONFIGURACIÓN] Comisión por transacción: {asset_config.COSTOS_TRANSACCION:.2%}")
+        logger.info(f"[CONFIGURACIÓN] Período de backtest: {backtest_df.index[0].date()} a {backtest_df.index[-1].date()}")
+        logger.info(f"[CONFIGURACIÓN] Total de días a simular: {len(backtest_df)}")
+        
+        # Verificar que ATR_14 esté disponible
+        if 'ATR_14' not in backtest_df.columns:
+            logger.warning("[BACKTEST] ATR_14 no encontrado. Usando tamaño de posición fijo (10%)")
+            usar_riesgo_dinamico = False
+        else:
+            logger.info("[BACKTEST] 🛡️ Guardián de Riesgo v3.0 activado en backtesting")
+            usar_riesgo_dinamico = True
+        
+        # Análisis preliminar de señales
+        total_señales_compra = (backtest_df['Signal'] == 1).sum()
+        total_señales_venta = (backtest_df['Signal'] == 0).sum()
+        logger.info(f"[SEÑALES] Total señales de compra (1): {total_señales_compra}")
+        logger.info(f"[SEÑALES] Total señales de mantener (0): {total_señales_venta}")
+        logger.info(f"[SEÑALES] Ratio compra/total: {total_señales_compra/len(backtest_df)*100:.1f}%")
+        
+        logger.info("\n" + "=" * 70)
+        logger.info("[DEBUG] INICIANDO SIMULACIÓN DETALLADA")
+        logger.info("=" * 70 + "\n")
 
-        capital = CAPITAL_INICIAL
-        en_posicion = False
+        capital_total = CAPITAL_INICIAL  # Capital total disponible
+        efectivo = CAPITAL_INICIAL  # Efectivo disponible
+        cantidad_activo = 0.0  # Cantidad de activo en posición
         precio_entrada = 0.0
         precio_maximo_trade = 0.0
         equity_curve = []
         num_operaciones = 0
+        
+        # Variables para tracking de riesgo dinámico
+        risk_factors_usados = []
+        volatilidades_detectadas = []
 
-        for fecha, row in backtest_df.iterrows():
+        for idx, (fecha, row) in enumerate(backtest_df.iterrows()):
             precio_actual = row['Close']
             signal = row['Signal']
+            
+            en_posicion = (cantidad_activo > 0)
+            
+            # ====================================================================
+            # LOG DEBUG: INICIO DE ITERACIÓN
+            # ====================================================================
+            logger.debug(f"\n{'='*80}")
+            logger.debug(f"[ITERACIÓN {idx}] Fecha: {fecha.date()} | Precio: ${precio_actual:.2f} | Señal: {signal}")
+            logger.debug(f"[ESTADO PREVIO] En Posición: {en_posicion} | Efectivo: ${efectivo:.2f} | Cantidad Activo: {cantidad_activo:.8f}")
+            logger.debug(f"[ESTADO PREVIO] Capital Total: ${capital_total:.2f} | Num Ops: {num_operaciones}")
 
-            # Lógica de Salida
+            # ====================================================================
+            # LÓGICA DE SALIDA (Trailing Stop Loss o Señal de Venta)
+            # ====================================================================
             if en_posicion:
                 nivel_tsl = precio_maximo_trade * (1 - tsl_a_usar)
+                
+                logger.debug(f"[EVALUANDO SALIDA] Precio Máximo Trade: ${precio_maximo_trade:.2f} | Nivel TSL: ${nivel_tsl:.2f}")
+                logger.debug(f"[EVALUANDO SALIDA] Condiciones: precio_actual < nivel_tsl = {precio_actual < nivel_tsl} | signal == 0 = {signal == 0}")
+                
+                # Verificar condiciones de salida
                 if precio_actual < nivel_tsl or signal == 0:
-                    capital *= (precio_actual / precio_entrada)
-                    capital *= (1 - asset_config.COSTOS_TRANSACCION)
-                    en_posicion = False
+                    logger.debug(f"🔴 [INTENTO DE VENTA] en_posicion={en_posicion}, señal={signal}, precio_actual=${precio_actual:.2f}, stop_loss_price=${nivel_tsl:.2f}")
+                    
+                    # Guardar valores antes de la venta para el log
+                    cantidad_antes = cantidad_activo
+                    efectivo_antes = efectivo
+                    
+                    # VENDER: Convertir activo a efectivo y SUMARLO al efectivo existente
+                    valor_venta = cantidad_activo * precio_actual
+                    efectivo = efectivo + (valor_venta * (1 - asset_config.COSTOS_TRANSACCION))
+                    cantidad_activo = 0.0
+                    
+                    razon_salida = "TSL activado" if precio_actual < nivel_tsl else "Señal de venta (0)"
+                    logger.debug(f"✅ [VENTA EJECUTADA] Razón: {razon_salida}")
+                    logger.debug(f"   → Vendido: {cantidad_antes:.8f} unidades a ${precio_actual:.2f}")
+                    logger.debug(f"   → Valor bruto de venta: ${valor_venta:.2f}")
+                    logger.debug(f"   → Comisión: ${valor_venta * asset_config.COSTOS_TRANSACCION:.2f}")
+                    logger.debug(f"   → Valor neto añadido al efectivo: ${valor_venta * (1 - asset_config.COSTOS_TRANSACCION):.2f}")
+                    logger.debug(f"   → Efectivo antes: ${efectivo_antes:.2f} | Efectivo después: ${efectivo:.2f}")
+                    logger.debug(f"[ESTADO POST-VENTA] Efectivo=${efectivo:.2f}, Cantidad Activo={cantidad_activo:.8f}, Capital Total=${efectivo:.2f}")
+                else:
+                    logger.debug(f"⚪ [MANTENER POSICIÓN] Todas las condiciones de salida son False. Manteniendo posición.")
 
-            # Lógica de Entrada
+            # ====================================================================
+            # GUARDIÁN DE RIESGO v3.0: CÁLCULO DE TAMAÑO DE POSICIÓN DINÁMICO
+            # ====================================================================
             if not en_posicion and signal == 1:
-                en_posicion = True
+                logger.debug(f"🟢 [INTENTO DE COMPRA] en_posicion={en_posicion}, señal={signal}")
+                logger.debug(f"[EVALUANDO COMPRA] Efectivo disponible: ${efectivo:.2f}")
+                
+                # Calcular risk_factor basado en ATR (si está disponible)
+                if usar_riesgo_dinamico:
+                    # Obtener ATR actual
+                    atr_actual = row['ATR_14']
+                    
+                    # Calcular cuantiles usando SOLO datos históricos hasta esta fecha
+                    # (Evitar lookahead bias: solo usar datos pasados)
+                    datos_historicos = backtest_df.iloc[:idx + 1]  # Todos los datos hasta hoy (inclusive)
+                    
+                    logger.debug(f"[RIESGO DINÁMICO] ATR actual: {atr_actual:.2f} | Datos históricos disponibles: {len(datos_historicos)}")
+                    
+                    # Necesitamos al menos 252 días (1 año) para calcular cuantiles robustos
+                    if len(datos_historicos) >= 252:
+                        # Usar el último año de datos históricos
+                        ventana_historica = datos_historicos.tail(252)
+                        atr_cuantil_25 = ventana_historica['ATR_14'].quantile(0.25)
+                        atr_cuantil_75 = ventana_historica['ATR_14'].quantile(0.75)
+                    else:
+                        # Si no hay suficientes datos, usar todos los disponibles
+                        atr_cuantil_25 = datos_historicos['ATR_14'].quantile(0.25)
+                        atr_cuantil_75 = datos_historicos['ATR_14'].quantile(0.75)
+                    
+                    logger.debug(f"[RIESGO DINÁMICO] Cuantil 25: {atr_cuantil_25:.2f} | Cuantil 75: {atr_cuantil_75:.2f}")
+                    
+                    # Determinar el factor de riesgo según régimen de volatilidad
+                    if atr_actual > atr_cuantil_75:
+                        # ALTA VOLATILIDAD: Reducir exposición
+                        risk_factor = 0.05
+                        nivel_volatilidad = "ALTA"
+                    elif atr_actual < atr_cuantil_25:
+                        # BAJA VOLATILIDAD: Aumentar exposición
+                        risk_factor = 0.12
+                        nivel_volatilidad = "BAJA"
+                    else:
+                        # VOLATILIDAD NORMAL: Exposición estándar
+                        risk_factor = 0.10
+                        nivel_volatilidad = "NORMAL"
+                    
+                    logger.debug(f"[RIESGO DINÁMICO] Régimen: {nivel_volatilidad} → Risk Factor: {risk_factor:.0%}")
+                    
+                    risk_factors_usados.append(risk_factor)
+                    volatilidades_detectadas.append(nivel_volatilidad)
+                else:
+                    # Sin riesgo dinámico: usar tamaño fijo del 10%
+                    risk_factor = 0.10
+                    nivel_volatilidad = "FIJO"
+                    logger.debug(f"[RIESGO FIJO] Risk Factor: {risk_factor:.0%}")
+                
+                # COMPRAR: Invertir el porcentaje determinado del efectivo disponible
+                efectivo_antes = efectivo
+                monto_a_invertir = efectivo * risk_factor
+                efectivo_post_comision = monto_a_invertir * (1 - asset_config.COSTOS_TRANSACCION)
+                cantidad_activo = efectivo_post_comision / precio_actual
+                efectivo = efectivo - monto_a_invertir  # Reducir efectivo disponible
+                
                 precio_entrada = precio_actual
                 precio_maximo_trade = precio_actual
-                capital *= (1 - asset_config.COSTOS_TRANSACCION)
                 num_operaciones += 1
-
-            # Actualizar el valor del portafolio para el día
-            if en_posicion:
-                precio_maximo_trade = max(precio_maximo_trade, precio_actual)
-                equity_actual = capital * (precio_actual / precio_entrada)
-                equity_curve.append(equity_actual)
+                
+                logger.debug(f"✅ [COMPRA EJECUTADA] Operación #{num_operaciones}")
+                logger.debug(f"   → Volatilidad: {nivel_volatilidad} | Risk Factor: {risk_factor:.0%}")
+                logger.debug(f"   → Monto invertido: ${monto_a_invertir:.2f} ({risk_factor:.0%} de ${efectivo_antes:.2f})")
+                logger.debug(f"   → Comisión: ${monto_a_invertir * asset_config.COSTOS_TRANSACCION:.2f}")
+                logger.debug(f"   → Cantidad comprada: {cantidad_activo:.8f} unidades a ${precio_actual:.2f}")
+                logger.debug(f"   → Precio entrada: ${precio_entrada:.2f}")
+                logger.debug(f"[ESTADO POST-COMPRA] Efectivo=${efectivo:.2f}, Cantidad Activo={cantidad_activo:.8f}, Capital Total=${efectivo + (cantidad_activo * precio_actual):.2f}")
             else:
-                equity_curve.append(capital)
+                # No se cumplieron las condiciones de compra
+                if signal == 0:
+                    logger.debug(f"⚪ [SIN ACCIÓN] Señal es 0 (no comprar) y no estamos en posición. Mantenemos efectivo.")
+                else:
+                    logger.debug(f"⚪ [SIN ACCIÓN] Razón desconocida. en_posicion={en_posicion}, signal={signal}")
+
+            # ====================================================================
+            # ACTUALIZAR VALOR DEL PORTAFOLIO
+            # ====================================================================
+            # Recalcular en_posicion después de compra/venta
+            en_posicion = (cantidad_activo > 0)
+            
+            if en_posicion:
+                # Actualizar precio máximo alcanzado en este trade
+                precio_maximo_trade = max(precio_maximo_trade, precio_actual)
+                # Valor total = efectivo + valor del activo
+                capital_total = efectivo + (cantidad_activo * precio_actual)
+                logger.debug(f"[ACTUALIZACIÓN] En posición: Precio máx trade actualizado a ${precio_maximo_trade:.2f}")
+            else:
+                # Fuera del mercado: capital = efectivo
+                capital_total = efectivo
+                logger.debug(f"[ACTUALIZACIÓN] Fuera del mercado: Capital = Efectivo")
+            
+            equity_curve.append(capital_total)
+            
+            # ====================================================================
+            # LOG DEBUG: FIN DE ITERACIÓN
+            # ====================================================================
+            logger.debug(f"[ESTADO FINAL] En Posición: {en_posicion} | Capital Total: ${capital_total:.2f}")
+            logger.debug(f"[EQUITY CURVE] Valor añadido a equity curve: ${capital_total:.2f}")
+            
+            # Advertencia si el efectivo es negativo (bug crítico)
+            if efectivo < 0:
+                logger.error(f"🚨 [ERROR CRÍTICO] EFECTIVO NEGATIVO: ${efectivo:.2f}")
+            
+            # Advertencia si el capital se está agotando
+            if capital_total < CAPITAL_INICIAL * 0.10:
+                logger.warning(f"⚠️ [ADVERTENCIA] Capital bajo: ${capital_total:.2f} ({capital_total/CAPITAL_INICIAL*100:.1f}% del inicial)")
+            
+            logger.debug(f"{'='*80}\n")
 
         backtest_df['Strategy_Equity'] = equity_curve
         backtest_df['Market_Return'] = backtest_df['Close'].pct_change().fillna(0)
         backtest_df['Buy_and_Hold_Equity'] = CAPITAL_INICIAL * (1 + backtest_df['Market_Return']).cumprod()
+        
+        # ====================================================================
+        # REPORTE DE GUARDIÁN DE RIESGO v3.0
+        # ====================================================================
+        if usar_riesgo_dinamico and len(risk_factors_usados) > 0:
+            logger.info("\n" + "=" * 70)
+            logger.info("🛡️ REPORTE DEL GUARDIÁN DE RIESGO v3.0")
+            logger.info("=" * 70)
+            
+            # Contar distribución de regímenes de volatilidad
+            from collections import Counter
+            distribucion_volatilidad = Counter(volatilidades_detectadas)
+            
+            logger.info(f"\n[RIESGO] Total de operaciones: {num_operaciones}")
+            logger.info(f"[RIESGO] Distribución de regímenes de volatilidad:")
+            logger.info(f"         • Volatilidad ALTA (5%):    {distribucion_volatilidad.get('ALTA', 0):3d} operaciones ({distribucion_volatilidad.get('ALTA', 0)/num_operaciones*100:5.1f}%)")
+            logger.info(f"         • Volatilidad NORMAL (10%): {distribucion_volatilidad.get('NORMAL', 0):3d} operaciones ({distribucion_volatilidad.get('NORMAL', 0)/num_operaciones*100:5.1f}%)")
+            logger.info(f"         • Volatilidad BAJA (12%):   {distribucion_volatilidad.get('BAJA', 0):3d} operaciones ({distribucion_volatilidad.get('BAJA', 0)/num_operaciones*100:5.1f}%)")
+            
+            # Calcular risk factor promedio
+            risk_factor_promedio = sum(risk_factors_usados) / len(risk_factors_usados)
+            logger.info(f"\n[RIESGO] Factor de riesgo promedio: {risk_factor_promedio:.2%}")
+            logger.info(f"[RIESGO] Factor de riesgo mínimo: {min(risk_factors_usados):.0%}")
+            logger.info(f"[RIESGO] Factor de riesgo máximo: {max(risk_factors_usados):.0%}")
+            
+            logger.info("\n[RIESGO] ✅ Sistema de riesgo dinámico operó correctamente")
+            logger.info("=" * 70)
 
         metricas_bz = calcular_metricas_rendimiento(backtest_df['Strategy_Equity'].pct_change().fillna(0))
         metricas_bh = calcular_metricas_rendimiento(backtest_df['Market_Return'])

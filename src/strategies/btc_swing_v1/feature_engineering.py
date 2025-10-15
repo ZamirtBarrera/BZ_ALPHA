@@ -1,10 +1,10 @@
 """
-BZ Alpha - Ingeniería de Características v1.2 (EXPERIMENTAL)
+BZ Alpha - Ingeniería de Características v3.0 (GUARDIÁN DE RIESGO)
 Módulo para crear características técnicas usando pandas-ta.
 
-VERSIÓN EXPERIMENTAL: CONTEXTO DE LARGO PLAZO
-==============================================
-Este módulo genera 10 características (9 óptimas + 1 experimental):
+VERSIÓN 3.0: GESTIÓN DE RIESGO DINÁMICO
+========================================
+Este módulo genera 11 características (9 óptimas + 2 avanzadas):
 1. SMA_20: Media móvil simple 20 períodos
 2. SMA_50: Media móvil simple 50 períodos  
 3. Return: Retorno diario
@@ -14,11 +14,11 @@ Este módulo genera 10 características (9 óptimas + 1 experimental):
 7. MACDh_12_26_9: MACD Histograma
 8. BBP_20_2.0_2.0: Bollinger Bands %B
 9. STOCHk_14_3_3: Stochastic Oscillator %K
-10. Dist_SMA200: Distancia % al SMA 200 (NUEVO - Contexto largo plazo)
+10. ATR_14: Average True Range (NUEVO - Gestión de riesgo dinámico)
+11. Dist_SMA200: Distancia % al SMA 200 (Contexto largo plazo)
 
-Hipótesis: Añadir contexto de tendencia macro (SMA200) puede mejorar
-la captura de grandes movimientos alcistas.
-Baseline a superar: +133.86% (v1.1)
+Evolución: ATR_14 permite ajustar el tamaño de posición dinámicamente
+según la volatilidad del mercado para reducir el drawdown máximo.
 """
 
 import pandas as pd
@@ -100,6 +100,14 @@ def crear_caracteristicas(datos: pd.DataFrame, target_column: str = 'Target') ->
         if isinstance(stoch_data, pd.DataFrame):
             # Nos interesa la línea %K (STOCHk)
             df['STOCHk_14_3_3'] = stoch_data['STOCHk_14_3_3']
+        
+        # ====================================================================
+        # AVERAGE TRUE RANGE (ATR) - INDICADOR DE VOLATILIDAD
+        # ====================================================================
+        # ATR 14: Mide la volatilidad del mercado
+        # Valores altos = alta volatilidad (mercado nervioso)
+        # Valores bajos = baja volatilidad (mercado tranquilo)
+        df['ATR_14'] = ta.atr(df['High'], df['Low'], df['Close'], length=14)
         
         # ====================================================================
         # CONTEXTO DE LARGO PLAZO - SMA 200

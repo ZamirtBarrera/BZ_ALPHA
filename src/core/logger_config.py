@@ -11,7 +11,7 @@ import os
 from logging.handlers import RotatingFileHandler
 
 
-def setup_logging(log_level: int = logging.INFO) -> logging.Logger:
+def setup_logging(log_level: int = logging.DEBUG) -> logging.Logger:
     """
     Configura y retorna el logger principal de BZ Alpha.
     
@@ -20,10 +20,12 @@ def setup_logging(log_level: int = logging.INFO) -> logging.Logger:
     2. Archivo de log (FileHandler) - Para persistencia y auditoría
     
     Args:
-        log_level: Nivel de logging (por defecto INFO)
+        log_level: Nivel de logging (por defecto DEBUG para debugging)
     
     Returns:
         Logger configurado y listo para usar
+    
+    NOTA: Nivel DEBUG activado por defecto para depuración del backtester v3.0
     """
     # Crear directorio de logs si no existe
     logs_dir = 'logs'

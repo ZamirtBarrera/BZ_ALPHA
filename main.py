@@ -761,12 +761,54 @@ def ejecutar_bot_en_vivo(asset_name: str = 'btc_usd', strategy_name: str = 'btc_
             logger.info("[DECISIÓN] 🟢 EJECUTAR COMPRA (Señal COMPRAR + Sin posición)")
             logger.info("[DECISIÓN] Procediendo a abrir posición larga...")
             
-            # REGLA DE RIESGO: Invertir el 10% del efectivo disponible por operación
-            monto_a_invertir = info_cuenta['cash'] * 0.10
+            # ====================================================================
+            # GUARDIÁN DE RIESGO v3.0: TAMAÑO DE POSICIÓN DINÁMICO BASADO EN ATR
+            # ====================================================================
+            logger.info("\n[RIESGO] 🛡️ Activando Guardián de Riesgo v3.0...")
+            
+            # Obtener el ATR más reciente
+            atr_actual = datos_con_features['ATR_14'].iloc[-1]
+            logger.info(f"[RIESGO] ATR actual (14 períodos): {atr_actual:.2f}")
+            
+            # Calcular cuantiles del ATR usando el último año de datos
+            atr_cuantil_25 = datos_con_features['ATR_14'].quantile(0.25)
+            atr_cuantil_75 = datos_con_features['ATR_14'].quantile(0.75)
+            
+            logger.info(f"[RIESGO] ATR Cuantil 25% (baja volatilidad): {atr_cuantil_25:.2f}")
+            logger.info(f"[RIESGO] ATR Cuantil 75% (alta volatilidad): {atr_cuantil_75:.2f}")
+            
+            # Determinar el factor de riesgo basado en la volatilidad del mercado
+            if atr_actual > atr_cuantil_75:
+                # Alta volatilidad: Reducir exposición (5%)
+                risk_factor = 0.05
+                nivel_volatilidad = "ALTA"
+                emoji_volatilidad = "🔴"
+                logger.warning(f"[RIESGO] {emoji_volatilidad} Volatilidad {nivel_volatilidad} detectada (ATR > Cuantil 75)")
+                logger.warning(f"[RIESGO] Reduciendo exposición al 5% para protección")
+            elif atr_actual < atr_cuantil_25:
+                # Baja volatilidad: Aumentar exposición (12%)
+                risk_factor = 0.12
+                nivel_volatilidad = "BAJA"
+                emoji_volatilidad = "🟢"
+                logger.info(f"[RIESGO] {emoji_volatilidad} Volatilidad {nivel_volatilidad} detectada (ATR < Cuantil 25)")
+                logger.info(f"[RIESGO] Aumentando exposición al 12% para aprovechar estabilidad")
+            else:
+                # Volatilidad normal: Exposición estándar (10%)
+                risk_factor = 0.10
+                nivel_volatilidad = "NORMAL"
+                emoji_volatilidad = "🟡"
+                logger.info(f"[RIESGO] {emoji_volatilidad} Volatilidad {nivel_volatilidad} detectada")
+                logger.info(f"[RIESGO] Usando exposición estándar del 10%")
+            
+            logger.info(f"[RIESGO] ✅ Factor de riesgo aplicado: {risk_factor:.0%}")
+            
+            # REGLA DE RIESGO DINÁMICO: Ajustar inversión según volatilidad
+            monto_a_invertir = info_cuenta['cash'] * risk_factor
             cantidad_a_comprar = monto_a_invertir / precio_actual
             
-            logger.info(f"[ORDEN] Efectivo disponible: ${info_cuenta['cash']:,.2f}")
-            logger.info(f"[ORDEN] Monto a invertir (10% del efectivo): ${monto_a_invertir:,.2f}")
+            logger.info(f"\n[ORDEN] Efectivo disponible: ${info_cuenta['cash']:,.2f}")
+            logger.info(f"[ORDEN] {emoji_volatilidad} Volatilidad del mercado: {nivel_volatilidad}")
+            logger.info(f"[ORDEN] Monto a invertir ({risk_factor:.0%} del efectivo): ${monto_a_invertir:,.2f}")
             logger.info(f"[ORDEN] Cantidad a comprar: {cantidad_a_comprar:.6f} {asset_config.TICKER}")
             logger.info(f"[ORDEN] Precio estimado: ${precio_actual:,.2f}")
             
@@ -788,6 +830,10 @@ def ejecutar_bot_en_vivo(asset_name: str = 'btc_usd', strategy_name: str = 'btc_
                     f"📈 *Cantidad:* {cantidad_a_comprar:.6f}\n"
                     f"💵 *Valor:* ${monto_a_invertir:,.2f}\n"
                     f"🆔 *Orden ID:* {resultado_orden['order_id'][:8]}...\n\n"
+                    f"🛡️ *Guardián de Riesgo v3.0*\n"
+                    f"{emoji_volatilidad} *Volatilidad:* {nivel_volatilidad}\n"
+                    f"📊 *ATR-14:* {atr_actual:.2f}\n"
+                    f"⚖️ *Factor de Riesgo:* {risk_factor:.0%}\n\n"
                     f"✅ Posición LARGA abierta exitosamente.\n"
                     f"🕐 {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}"
                 )
