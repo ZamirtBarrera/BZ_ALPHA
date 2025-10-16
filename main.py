@@ -145,30 +145,89 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
         logger.info(f"[SUCCESS] Dataset preparado: {len(datos_completos)} registros")
         
         # ====================================================================
-        # PASO 2.5: HIPERPARÁMETROS FIJOS (v3.3 - SIN OPTUNA)
+        # PASO 2.5: OPTIMIZACIÓN MULTI-OBJETIVO DE HIPERPARÁMETROS CON OPTUNA
         # ====================================================================
         logger.info("\n" + "=" * 60)
-        logger.info("[STEP 2.5] CONFIGURACIÓN DE HIPERPARÁMETROS (FIJOS v2.1)")
+        logger.info("[STEP 2.5] OPTIMIZACIÓN MULTI-OBJETIVO CON OPTUNA (v3.4)")
         logger.info("=" * 60)
         
-        # Hiperparámetros fijos de la versión v2.1 (probados y exitosos)
-        # NO usamos Optuna en v3.3 - mantenemos los parámetros que funcionan
-        best_params = None  # None = usar valores por defecto en model_trainer
+        # Inicializar best_params con None (será poblado por la optimización)
+        best_params = None
         
-        logger.info("[HIPERPARAMS] Usando hiperparámetros fijos de v2.1:")
-        logger.info("              • n_estimators: 100")
-        logger.info("              • max_depth: 5")
-        logger.info("              • learning_rate: 0.1")
-        logger.info("              • subsample: 0.8")
-        logger.info("              • colsample_bytree: 0.8")
-        logger.info("[INFO] No se ejecuta optimización con Optuna en v3.3")
-        logger.info("[INFO] Estrategia: Motor de señales v2.1 + Gestión de riesgo v3.0")
+        try:
+            # Importar optimizador multi-objetivo de Optuna
+            logger.info("[OPTIM] Importando módulo de optimización con Optuna...")
+            from src.strategies.btc_swing_v1 import hyperparameter_optimizer
+            logger.info("[OPTIM] ✅ Módulo importado correctamente")
+            
+            # Crear subconjunto de datos para optimización (primeros 3 años)
+            fecha_inicio_optim = datos_completos.index[0]
+            fecha_fin_optim = fecha_inicio_optim + pd.DateOffset(years=3)
+            
+            # Asegurar que no excedemos los datos disponibles
+            if fecha_fin_optim > datos_completos.index[-1]:
+                fecha_fin_optim = datos_completos.index[-1]
+            
+            datos_optimizacion = datos_completos.loc[fecha_inicio_optim:fecha_fin_optim].copy()
+            
+            logger.info("[OPTIM] Conjunto de datos para optimización multi-objetivo:")
+            logger.info(f"        - Fecha inicio: {datos_optimizacion.index[0].date()}")
+            logger.info(f"        - Fecha fin: {datos_optimizacion.index[-1].date()}")
+            logger.info(f"        - Total registros: {len(datos_optimizacion)}")
+            logger.info("[OPTIM] Objetivos: Maximizar Sharpe Ratio (60%) + Rendimiento Total (40%)")
+            
+            # Ejecutar optimización multi-objetivo con Optuna
+            logger.info("\n[OPTIM] 🚀 Iniciando proceso de optimización...")
+            logger.info("[OPTIM] Esto puede tomar varios minutos. Por favor, espere...")
+            
+            # n_trials controla cuántas configuraciones probar (50-100 recomendado)
+            best_params = hyperparameter_optimizer.optimize_hyperparameters(
+                datos=datos_optimizacion,
+                features=asset_config.FEATURES,
+                target=asset_config.TARGET,
+                n_trials=50  # Ajustar según tiempo disponible
+            )
+            
+            logger.info("\n[SUCCESS] ✅ Optimización multi-objetivo completada exitosamente")
+            logger.info("[INFO] Hiperparámetros equilibrados (riesgo-retorno) a usar en Walk-Forward Analysis:")
+            for param, value in best_params.items():
+                logger.info(f"       * {param}: {value}")
+        
+        except ImportError as e:
+            logger.error(f"\n[ERROR] ❌ Error importando módulo de optimización: {str(e)}")
+            logger.error("[ERROR] Verifique que el archivo hyperparameter_optimizer.py existe y es válido")
+            logger.warning("[WARNING] Continuando con hiperparámetros por defecto (sin optimización)")
+            best_params = None
+        
+        except Exception as e:
+            logger.error(f"\n[ERROR] ❌ Error durante la optimización con Optuna: {str(e)}")
+            logger.error(f"[ERROR] Tipo de error: {type(e).__name__}")
+            import traceback
+            logger.error("[ERROR] Traceback:")
+            logger.error(traceback.format_exc())
+            logger.warning("[WARNING] Continuando con hiperparámetros por defecto (sin optimización)")
+            best_params = None
+        
+        # Información sobre hiperparámetros a usar
+        if best_params is not None:
+            logger.info("\n[INFO] ℹ️ Se usarán hiperparámetros OPTIMIZADOS por Optuna")
+        else:
+            logger.warning("\n[WARNING] ⚠️ Se usarán hiperparámetros POR DEFECTO (optimización omitida o falló)")
+            logger.info("[INFO] Hiperparámetros por defecto:")
+            logger.info("       * n_estimators: 100")
+            logger.info("       * max_depth: 5")
+            logger.info("       * learning_rate: 0.1")
+            logger.info("       * subsample: 0.8")
+            logger.info("       * colsample_bytree: 0.8")
         
         # ====================================================================
-        # PASO 3: WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS FIJOS
+        # PASO 3: WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS
         # ====================================================================
         logger.info("\n" + "=" * 60)
-        logger.info("[STEP 3] WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS FIJOS v2.1")
+        if best_params is not None:
+            logger.info("[STEP 3] WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS OPTIMIZADOS (MULTI-OBJETIVO)")
+        else:
+            logger.info("[STEP 3] WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS POR DEFECTO")
         logger.info("=" * 60)
         
         predicciones_consolidadas = backtester.ejecutar_walk_forward_analysis(

@@ -1,9 +1,16 @@
 """
-BZ Alpha - Optimizador de Hiperparámetros con Optuna
-Módulo para optimización sistemática de hiperparámetros usando Optuna.
+BZ Alpha - Optimizador de Hiperparámetros Multi-Objetivo con Optuna
+Módulo para optimización multi-objetivo de hiperparámetros usando Optuna.
 
-Este módulo implementa la optimización bayesiana de hiperparámetros
-para nuestro modelo XGBoost, maximizando el Sharpe Ratio en backtesting.
+Este módulo implementa la optimización bayesiana multi-objetivo de hiperparámetros
+para nuestro modelo XGBoost, maximizando simultáneamente Sharpe Ratio y Rendimiento Total.
+
+VERSIÓN 3.4: OPTIMIZACIÓN MULTI-OBJETIVO
+==========================================
+- Optimiza 2 objetivos simultáneamente: Sharpe Ratio + Rendimiento Total
+- Genera una Frontera de Pareto con soluciones óptimas
+- Selecciona la mejor solución usando función de scoring ponderada
+- Balance: 60% Sharpe (seguridad) + 40% Rendimiento (rentabilidad)
 """
 
 import pandas as pd
@@ -19,10 +26,14 @@ from src.core.logger_config import get_logger
 logger = get_logger()
 
 
-def objective(trial: optuna.Trial, datos: pd.DataFrame, features: List[str], target: str) -> float:
+def objective(trial: optuna.Trial, datos: pd.DataFrame, features: List[str], target: str) -> tuple:
     """
-    Función objetivo para Optuna. Evalúa un conjunto de hiperparámetros
-    y devuelve el Sharpe Ratio resultante.
+    Función objetivo multi-objetivo para Optuna. Evalúa un conjunto de hiperparámetros
+    y devuelve el Sharpe Ratio y Rendimiento Total resultantes.
+    
+    OPTIMIZACIÓN MULTI-OBJETIVO:
+    - Objetivo 1: Maximizar Sharpe Ratio (relación riesgo-retorno)
+    - Objetivo 2: Maximizar Rendimiento Total (rentabilidad absoluta)
     
     Args:
         trial: Objeto trial de Optuna para sugerir hiperparámetros
@@ -31,7 +42,7 @@ def objective(trial: optuna.Trial, datos: pd.DataFrame, features: List[str], tar
         target: Nombre de la columna objetivo
     
     Returns:
-        Sharpe Ratio (valor a maximizar por Optuna)
+        Tupla (sharpe_ratio, rendimiento_total) - ambos valores a maximizar
     """
     try:
         # ====================================================================
@@ -98,11 +109,11 @@ def objective(trial: optuna.Trial, datos: pd.DataFrame, features: List[str], tar
             retornos_totales.extend(retornos_estrategia)
         
         # ====================================================================
-        # CALCULAR SHARPE RATIO
+        # CALCULAR MÉTRICAS MULTI-OBJETIVO
         # ====================================================================
         retornos_array = np.array(retornos_totales)
         
-        # Calcular Sharpe Ratio anualizado
+        # OBJETIVO 1: Sharpe Ratio (riesgo-retorno)
         mean_return = np.mean(retornos_array)
         std_return = np.std(retornos_array)
         
@@ -112,14 +123,20 @@ def objective(trial: optuna.Trial, datos: pd.DataFrame, features: List[str], tar
         else:
             sharpe_ratio = 0.0
         
-        # Log del trial
-        logger.debug(f"[OPTUNA] Trial {trial.number}: Sharpe Ratio = {sharpe_ratio:.4f}")
+        # OBJETIVO 2: Rendimiento Total (rentabilidad absoluta)
+        # Calcular el rendimiento acumulado de la estrategia
+        rendimiento_acum = (1 + retornos_array).prod() - 1
+        rendimiento_total = rendimiento_acum * 100  # Convertir a porcentaje
         
-        return sharpe_ratio
+        # Log del trial
+        logger.debug(f"[OPTUNA] Trial {trial.number}: Sharpe={sharpe_ratio:.4f}, Rendimiento={rendimiento_total:.2f}%")
+        
+        # Devolver tupla con ambos objetivos
+        return sharpe_ratio, rendimiento_total
         
     except Exception as e:
         logger.error(f"[ERROR] Error en función objective (trial {trial.number}): {str(e)}")
-        return -999.0  # Penalizar configuraciones que fallan
+        return -999.0, -999.0  # Penalizar configuraciones que fallan
 
 
 def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: str, 
@@ -138,13 +155,15 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
     """
     try:
         logger.info("\n" + "=" * 80)
-        logger.info("🔬 OPTIMIZACIÓN DE HIPERPARÁMETROS CON OPTUNA")
+        logger.info("🔬 OPTIMIZACIÓN MULTI-OBJETIVO DE HIPERPARÁMETROS CON OPTUNA")
         logger.info("=" * 80)
         
         logger.info(f"[OPTUNA] Tamaño del conjunto de optimización: {len(datos)} muestras")
         logger.info(f"[OPTUNA] Número de características: {len(features)}")
         logger.info(f"[OPTUNA] Número de pruebas (trials): {n_trials}")
-        logger.info(f"[OPTUNA] Métrica objetivo: Sharpe Ratio (maximizar)")
+        logger.info(f"[OPTUNA] Tipo: Optimización Multi-Objetivo")
+        logger.info(f"[OPTUNA] Objetivo 1: Maximizar Sharpe Ratio (seguridad)")
+        logger.info(f"[OPTUNA] Objetivo 2: Maximizar Rendimiento Total (rentabilidad)")
         
         # Verificar que tenemos la columna 'Return' necesaria para calcular Sharpe
         if 'Return' not in datos.columns:
@@ -160,20 +179,21 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
         logger.info(f"         - Clase 1 (Comprar): {distribucion.get(1, 0)} ({distribucion.get(1, 0)/len(datos)*100:.1f}%)")
         
         # ====================================================================
-        # CREAR ESTUDIO DE OPTUNA
+        # CREAR ESTUDIO MULTI-OBJETIVO DE OPTUNA
         # ====================================================================
-        logger.info("\n[OPTUNA] Creando estudio de optimización...")
-        logger.info("[OPTUNA] Algoritmo: TPE (Tree-structured Parzen Estimator)")
-        logger.info("[OPTUNA] Dirección: MAXIMIZE (Sharpe Ratio)")
+        logger.info("\n[OPTUNA] Creando estudio de optimización multi-objetivo...")
+        logger.info("[OPTUNA] Algoritmo: MOTPE (Multi-Objective TPE)")
+        logger.info("[OPTUNA] Direcciones: [MAXIMIZE, MAXIMIZE]")
+        logger.info("[OPTUNA] Resultado: Frontera de Pareto con soluciones óptimas")
         
         # Silenciar logs de Optuna
         optuna.logging.set_verbosity(optuna.logging.WARNING)
         
-        # Crear estudio
+        # Crear estudio MULTI-OBJETIVO
         study = optuna.create_study(
-            direction='maximize',
+            directions=['maximize', 'maximize'],  # Maximizar ambos objetivos
             sampler=optuna.samplers.TPESampler(seed=42),
-            study_name='xgboost_hyperparameter_optimization'
+            study_name='xgboost_multi_objective_optimization'
         )
         
         # ====================================================================
@@ -183,11 +203,13 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
         logger.info("[OPTUNA] Esto puede tomar varios minutos dependiendo del tamaño de los datos...")
         logger.info("[OPTUNA] Progreso:")
         
-        # Callback para mostrar progreso
+        # Callback para mostrar progreso (adaptado para multi-objetivo)
         def callback(study, trial):
             if trial.number % 10 == 0 or trial.number == n_trials - 1:
+                sharpe, rendimiento = trial.values
                 logger.info(f"[OPTUNA]   • Trial {trial.number + 1}/{n_trials} completado | "
-                          f"Mejor Sharpe hasta ahora: {study.best_value:.4f}")
+                          f"Sharpe={sharpe:.4f}, Rendimiento={rendimiento:.2f}% | "
+                          f"Frontera de Pareto: {len(study.best_trials)} soluciones")
         
         # Ejecutar optimización
         study.optimize(
@@ -198,50 +220,88 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
         )
         
         # ====================================================================
-        # EXTRAER MEJORES PARÁMETROS
+        # EXTRAER FRONTERA DE PARETO Y SELECCIONAR MEJOR SOLUCIÓN
         # ====================================================================
-        best_params = study.best_params
-        best_sharpe = study.best_value
-        
         logger.info("\n" + "=" * 80)
-        logger.info("✅ OPTIMIZACIÓN COMPLETADA CON ÉXITO")
+        logger.info("✅ OPTIMIZACIÓN MULTI-OBJETIVO COMPLETADA CON ÉXITO")
         logger.info("=" * 80)
         
-        logger.info(f"\n[RESULTADO] 🏆 Mejor Sharpe Ratio encontrado: {best_sharpe:.4f}")
-        logger.info(f"[RESULTADO] 🎯 Trial ganador: #{study.best_trial.number}")
+        # Obtener trials en la Frontera de Pareto (soluciones óptimas de Pareto)
+        best_trials = study.best_trials
         
-        logger.info("\n[RESULTADO] 📋 Mejores hiperparámetros:")
+        logger.info(f"\n[FRONTERA DE PARETO] {len(best_trials)} soluciones óptimas encontradas")
+        logger.info("[FRONTERA DE PARETO] Estas son las mejores combinaciones riesgo-retorno:")
+        
+        # Mostrar todas las soluciones de Pareto
+        logger.info("\n[PARETO] Soluciones óptimas:")
+        for idx, trial in enumerate(best_trials[:10], 1):  # Mostrar top 10
+            sharpe = trial.values[0]
+            rendimiento = trial.values[1]
+            logger.info(f"         {idx}. Trial #{trial.number}: Sharpe={sharpe:.4f}, Rendimiento={rendimiento:.2f}%")
+        
+        # ====================================================================
+        # SELECCIONAR MEJOR SOLUCIÓN USANDO FUNCIÓN DE SCORING
+        # ====================================================================
+        logger.info("\n[SELECCIÓN] Aplicando función de scoring para seleccionar la mejor solución...")
+        logger.info("[SELECCIÓN] Función: Score = 0.60 × Sharpe_normalizado + 0.40 × Rendimiento_normalizado")
+        
+        # Extraer valores de Sharpe y Rendimiento de todos los trials de Pareto
+        sharpe_values = [trial.values[0] for trial in best_trials]
+        rendimiento_values = [trial.values[1] for trial in best_trials]
+        
+        # Normalizar valores (min-max scaling)
+        sharpe_min, sharpe_max = min(sharpe_values), max(sharpe_values)
+        rendimiento_min, rendimiento_max = min(rendimiento_values), max(rendimiento_values)
+        
+        sharpe_range = sharpe_max - sharpe_min if sharpe_max > sharpe_min else 1.0
+        rendimiento_range = rendimiento_max - rendimiento_min if rendimiento_max > rendimiento_min else 1.0
+        
+        # Calcular score para cada trial
+        best_score = -999.0
+        best_trial = None
+        
+        for trial in best_trials:
+            sharpe = trial.values[0]
+            rendimiento = trial.values[1]
+            
+            # Normalizar (escalar a [0, 1])
+            sharpe_norm = (sharpe - sharpe_min) / sharpe_range
+            rendimiento_norm = (rendimiento - rendimiento_min) / rendimiento_range
+            
+            # Calcular score ponderado (60% Sharpe, 40% Rendimiento)
+            score = 0.60 * sharpe_norm + 0.40 * rendimiento_norm
+            
+            if score > best_score:
+                best_score = score
+                best_trial = trial
+        
+        # Extraer parámetros del mejor trial
+        best_params = best_trial.params
+        best_sharpe = best_trial.values[0]
+        best_rendimiento = best_trial.values[1]
+        
+        logger.info("\n[RESULTADO] 🏆 MEJOR SOLUCIÓN SELECCIONADA:")
+        logger.info(f"[RESULTADO] • Trial ganador: #{best_trial.number}")
+        logger.info(f"[RESULTADO] • Sharpe Ratio: {best_sharpe:.4f}")
+        logger.info(f"[RESULTADO] • Rendimiento Total: {best_rendimiento:.2f}%")
+        logger.info(f"[RESULTADO] • Score compuesto: {best_score:.4f}")
+        
+        logger.info("\n[RESULTADO] 📋 Hiperparámetros del trial ganador:")
         for param_name, param_value in best_params.items():
             logger.info(f"            • {param_name:20s}: {param_value}")
         
         # ====================================================================
-        # MOSTRAR TOP 5 MEJORES CONFIGURACIONES
+        # ANÁLISIS COMPARATIVO DE LA FRONTERA DE PARETO
         # ====================================================================
-        logger.info("\n[RESULTADO] 🥇 Top 5 mejores configuraciones:")
-        trials_df = study.trials_dataframe()
-        trials_df = trials_df.sort_values('value', ascending=False).head(5)
-        
-        for idx, (_, row) in enumerate(trials_df.iterrows(), 1):
-            logger.info(f"\n            {idx}. Trial #{int(row['number'])} | Sharpe: {row['value']:.4f}")
-            for param_name in best_params.keys():
-                param_col = f"params_{param_name}"
-                if param_col in row:
-                    logger.info(f"               - {param_name}: {row[param_col]}")
-        
-        # ====================================================================
-        # ANÁLISIS DE IMPORTANCIA DE PARÁMETROS
-        # ====================================================================
-        logger.info("\n[ANÁLISIS] 📊 Importancia de hiperparámetros:")
-        try:
-            importances = optuna.importance.get_param_importances(study)
-            for param_name, importance in importances.items():
-                barra = "█" * int(importance * 50)
-                logger.info(f"            • {param_name:20s}: {importance:.4f} {barra}")
-        except Exception as e:
-            logger.warning(f"[WARNING] No se pudo calcular importancia de parámetros: {str(e)}")
+        logger.info("\n[ANÁLISIS] 📊 Análisis de la Frontera de Pareto:")
+        logger.info(f"            • Mejor Sharpe Ratio en Pareto: {max(sharpe_values):.4f}")
+        logger.info(f"            • Peor Sharpe Ratio en Pareto: {min(sharpe_values):.4f}")
+        logger.info(f"            • Mejor Rendimiento en Pareto: {max(rendimiento_values):.2f}%")
+        logger.info(f"            • Peor Rendimiento en Pareto: {min(rendimiento_values):.2f}%")
+        logger.info(f"            • Solución seleccionada: Equilibrio óptimo (60% Sharpe, 40% Rendimiento)")
         
         logger.info("\n" + "=" * 80)
-        logger.info("🚀 Hiperparámetros optimizados listos para usar en Walk-Forward Analysis")
+        logger.info("🚀 Hiperparámetros multi-objetivo optimizados listos para Walk-Forward Analysis")
         logger.info("=" * 80 + "\n")
         
         return best_params

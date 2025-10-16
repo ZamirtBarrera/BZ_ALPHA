@@ -1,20 +1,21 @@
 """
-BZ Alpha - Configuración Global v3.3 (HÍBRIDA)
+BZ Alpha - Configuración Global v3.4 (OPTIMIZACIÓN MULTI-OBJETIVO)
 Centraliza todas las constantes y parámetros del proyecto.
 
-VERSIÓN 3.3: MODELO HÍBRIDO v2.1 + GESTIÓN DE RIESGO v3.0
-===========================================================
-Estrategia: Combinar el motor de señales exitoso de v2.1 con la gestión
-de riesgo avanzada de v3.0.
+VERSIÓN 3.4: OPTIMIZACIÓN MULTI-OBJETIVO CON OPTUNA
+=====================================================
+Estrategia avanzada: Optimizar simultáneamente Sharpe Ratio y Rendimiento Total
+para encontrar el equilibrio óptimo entre seguridad y rentabilidad.
 
-Versión actual (v3.3):
-- Features para el MODELO: 10 características originales v2.1 (sin ATR, BBW, ROC)
-- Gestión de riesgo: Dinámica basada en ATR (se calcula pero no se usa para predicción)
+Versión actual (v3.4):
+- Features: 13 características completas (incluyendo ATR, BBW, ROC)
+- Optimización: Multi-objetivo con Optuna (Frontera de Pareto)
+- Objetivos: Maximizar Sharpe Ratio (60%) + Maximizar Rendimiento (40%)
+- Gestión de riesgo: Dinámica basada en ATR
 - TSL: 20%
-- Hiperparámetros: Fijos v2.1 (sin Optuna)
 
-Filosofía: El modelo predice con las señales probadas, pero el riesgo se ajusta
-dinámicamente según la volatilidad del mercado (ATR).
+Filosofía: El modelo usa toda la información disponible y los hiperparámetros
+se optimizan para balancear riesgo-retorno según preferencias específicas.
 """
 
 from datetime import datetime
@@ -52,8 +53,8 @@ MODELO_A_USAR = 'XGBoost'  # Cambiar a 'RandomForest' para usar Random Forest
 # ============================================================================
 
 # Lista de características para el modelo
-# Versión 3.3 (HÍBRIDA): 10 características técnicas originales v2.1
-# NOTA: ATR_14 se CALCULA pero NO se usa para predicción (solo para gestión de riesgo)
+# Versión 3.4 (OPTIMIZACIÓN MULTI-OBJETIVO): 13 características completas
+# El modelo tiene acceso a TODA la información disponible
 FEATURES = [
     'SMA_20',           # Media móvil simple 20 períodos
     'SMA_50',           # Media móvil simple 50 períodos
@@ -64,13 +65,13 @@ FEATURES = [
     'MACDh_12_26_9',    # MACD Histograma
     'BBP_20_2.0_2.0',   # Bollinger Bands %B (posición relativa)
     'STOCHk_14_3_3',    # Stochastic Oscillator %K
-    'Dist_SMA200'       # Distancia % al SMA 200 (tendencia largo plazo)
+    'ATR_14',           # Average True Range (volatilidad + gestión de riesgo)
+    'Dist_SMA200',      # Distancia % al SMA 200 (tendencia largo plazo)
+    'BBW_20_2.0',       # Bollinger Band Width (medida de volatilidad)
+    'ROC_10'            # Rate of Change (momentum de corto plazo)
 ]
 
-# CARACTERÍSTICAS CALCULADAS PERO NO USADAS EN EL MODELO:
-# - ATR_14: Se calcula en feature_engineering.py para gestión de riesgo dinámica
-# - BBW_20_2.0: Eliminada del modelo (v3.3)
-# - ROC_10: Eliminada del modelo (v3.3)
+# NOTA: ATR_14 ahora se USA tanto para predicción como para gestión de riesgo dinámica
 
 # Variable objetivo
 TARGET = 'Target'
