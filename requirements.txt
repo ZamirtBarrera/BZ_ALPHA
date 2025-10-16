@@ -10,3 +10,4 @@ joblib
 python-dotenv
 alpaca-py
 schedule
+optuna

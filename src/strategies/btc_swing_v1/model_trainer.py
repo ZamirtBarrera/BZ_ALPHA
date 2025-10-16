@@ -64,15 +64,34 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             return None
         
         # Crear y entrenar el modelo XGBoost
-        modelo = xgb.XGBClassifier(
-            n_estimators=100,
-            max_depth=5,
-            learning_rate=0.1,
-            objective='binary:logistic',
-            eval_metric='logloss',
-            random_state=42,
-            n_jobs=-1
-        )
+        # Usar parámetros optimizados si están disponibles, sino usar valores por defecto
+        if params_optimizados is not None:
+            modelo = xgb.XGBClassifier(
+                n_estimators=params_optimizados.get('n_estimators', 100),
+                max_depth=params_optimizados.get('max_depth', 5),
+                learning_rate=params_optimizados.get('learning_rate', 0.1),
+                subsample=params_optimizados.get('subsample', 0.8),
+                colsample_bytree=params_optimizados.get('colsample_bytree', 0.8),
+                min_child_weight=params_optimizados.get('min_child_weight', 1),
+                gamma=params_optimizados.get('gamma', 0.0),
+                reg_alpha=params_optimizados.get('reg_alpha', 0.0),
+                reg_lambda=params_optimizados.get('reg_lambda', 1.0),
+                objective='binary:logistic',
+                eval_metric='logloss',
+                random_state=42,
+                n_jobs=-1
+            )
+        else:
+            # Parámetros por defecto
+            modelo = xgb.XGBClassifier(
+                n_estimators=100,
+                max_depth=5,
+                learning_rate=0.1,
+                objective='binary:logistic',
+                eval_metric='logloss',
+                random_state=42,
+                n_jobs=-1
+            )
         
         modelo.fit(X_train, y_train)
         

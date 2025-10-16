@@ -145,11 +145,14 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
         logger.info(f"[SUCCESS] Dataset preparado: {len(datos_completos)} registros")
         
         # ====================================================================
-        # PASO 2.5: OPTIMIZACIÓN DE HIPERPARÁMETROS
+        # PASO 2.5: OPTIMIZACIÓN DE HIPERPARÁMETROS CON OPTUNA
         # ====================================================================
         logger.info("\n" + "=" * 60)
-        logger.info("[STEP 2.5] OPTIMIZACIÓN DE HIPERPARÁMETROS")
+        logger.info("[STEP 2.5] OPTIMIZACIÓN DE HIPERPARÁMETROS CON OPTUNA")
         logger.info("=" * 60)
+        
+        # Importar optimizador de Optuna
+        from src.strategies.btc_swing_v1 import hyperparameter_optimizer
         
         # Crear subconjunto de datos para optimización (primeros 3 años)
         fecha_inicio_optim = datos_completos.index[0]
@@ -166,24 +169,17 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
         logger.info(f"        - Fecha fin: {datos_optimizacion.index[-1].date()}")
         logger.info(f"        - Total registros: {len(datos_optimizacion)}")
         
-        # Definir grilla de parámetros para búsqueda
-        param_grid = {
-            'n_estimators': [50, 100, 200],
-            'max_depth': [5, 10, 20, None],
-            'min_samples_leaf': [5, 10, 20],
-            'max_features': ['sqrt', 'log2']
-        }
-        
-        # Ejecutar optimización
-        best_params = model_trainer.optimizar_hiperparametros(
-            datos_optimizacion, 
-            param_grid,
-            asset_config.FEATURES,
-            asset_config.TARGET
+        # Ejecutar optimización con Optuna
+        # n_trials controla cuántas configuraciones probar (más trials = mejor resultado pero más tiempo)
+        best_params = hyperparameter_optimizer.optimize_hyperparameters(
+            datos=datos_optimizacion,
+            features=asset_config.FEATURES,
+            target=asset_config.TARGET,
+            n_trials=50  # Ajustar según tiempo disponible (50-100 es un buen balance)
         )
         
-        logger.info("\n[SUCCESS] Optimización completada")
-        logger.info("[INFO] Mejores parámetros a usar en Walk-Forward Analysis:")
+        logger.info("\n[SUCCESS] ✅ Optimización con Optuna completada")
+        logger.info("[INFO] Mejores hiperparámetros a usar en Walk-Forward Analysis:")
         for param, value in best_params.items():
             logger.info(f"       * {param}: {value}")
         
