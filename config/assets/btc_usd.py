@@ -1,22 +1,20 @@
 """
-BZ Alpha - Configuración Global v3.1 (ENRIQUECIMIENTO)
+BZ Alpha - Configuración Global v3.3 (HÍBRIDA)
 Centraliza todas las constantes y parámetros del proyecto.
 
-VERSIÓN 3.1: ENRIQUECIMIENTO DE CARACTERÍSTICAS
-================================================
-Evolución: Añadir indicadores de volatilidad y momentum para enriquecer el modelo.
+VERSIÓN 3.3: MODELO HÍBRIDO v2.1 + GESTIÓN DE RIESGO v3.0
+===========================================================
+Estrategia: Combinar el motor de señales exitoso de v2.1 con la gestión
+de riesgo avanzada de v3.0.
 
-Baseline v3.0 (Guardián de Riesgo):
-- Features: 11 características técnicas
-- Gestión de riesgo: Dinámica basada en ATR
+Versión actual (v3.3):
+- Features para el MODELO: 10 características originales v2.1 (sin ATR, BBW, ROC)
+- Gestión de riesgo: Dinámica basada en ATR (se calcula pero no se usa para predicción)
 - TSL: 20%
+- Hiperparámetros: Fijos v2.1 (sin Optuna)
 
-Versión actual (v3.1):
-- Features: 13 características (11 + BBW + ROC)
-- Nuevos indicadores:
-  * BBW_20_2.0: Bollinger Band Width (medida de volatilidad)
-  * ROC_10: Rate of Change (momentum de corto plazo)
-- Hipótesis: Mejor captura de regímenes de mercado (expansión/contracción + momentum)
+Filosofía: El modelo predice con las señales probadas, pero el riesgo se ajusta
+dinámicamente según la volatilidad del mercado (ATR).
 """
 
 from datetime import datetime
@@ -54,7 +52,8 @@ MODELO_A_USAR = 'XGBoost'  # Cambiar a 'RandomForest' para usar Random Forest
 # ============================================================================
 
 # Lista de características para el modelo
-# Versión 3.1 (ENRIQUECIMIENTO): 13 características técnicas
+# Versión 3.3 (HÍBRIDA): 10 características técnicas originales v2.1
+# NOTA: ATR_14 se CALCULA pero NO se usa para predicción (solo para gestión de riesgo)
 FEATURES = [
     'SMA_20',           # Media móvil simple 20 períodos
     'SMA_50',           # Media móvil simple 50 períodos
@@ -65,11 +64,13 @@ FEATURES = [
     'MACDh_12_26_9',    # MACD Histograma
     'BBP_20_2.0_2.0',   # Bollinger Bands %B (posición relativa)
     'STOCHk_14_3_3',    # Stochastic Oscillator %K
-    'ATR_14',           # Average True Range (gestión de riesgo dinámico)
-    'Dist_SMA200',      # Distancia % al SMA 200 (tendencia largo plazo)
-    'BBW_20_2.0',       # Bollinger Band Width (NUEVO - medida de volatilidad)
-    'ROC_10'            # Rate of Change (NUEVO - momentum corto plazo)
+    'Dist_SMA200'       # Distancia % al SMA 200 (tendencia largo plazo)
 ]
+
+# CARACTERÍSTICAS CALCULADAS PERO NO USADAS EN EL MODELO:
+# - ATR_14: Se calcula en feature_engineering.py para gestión de riesgo dinámica
+# - BBW_20_2.0: Eliminada del modelo (v3.3)
+# - ROC_10: Eliminada del modelo (v3.3)
 
 # Variable objetivo
 TARGET = 'Target'

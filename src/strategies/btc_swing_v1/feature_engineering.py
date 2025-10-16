@@ -1,10 +1,13 @@
 """
-BZ Alpha - Ingeniería de Características v3.1 (ENRIQUECIMIENTO)
+BZ Alpha - Ingeniería de Características v3.3 (HÍBRIDA)
 Módulo para crear características técnicas usando pandas-ta.
 
-VERSIÓN 3.1: ENRIQUECIMIENTO DE CARACTERÍSTICAS
-================================================
-Este módulo genera 13 características (9 óptimas + 4 avanzadas):
+VERSIÓN 3.3: MODELO HÍBRIDO v2.1 + GESTIÓN DE RIESGO v3.0
+===========================================================
+Este módulo genera 13 características técnicas, pero el MODELO solo usa 10:
+
+CARACTERÍSTICAS PARA EL MODELO (10 - v2.1):
+--------------------------------------------
 1. SMA_20: Media móvil simple 20 períodos
 2. SMA_50: Media móvil simple 50 períodos  
 3. Return: Retorno diario
@@ -14,13 +17,16 @@ Este módulo genera 13 características (9 óptimas + 4 avanzadas):
 7. MACDh_12_26_9: MACD Histograma
 8. BBP_20_2.0_2.0: Bollinger Bands %B (posición relativa)
 9. STOCHk_14_3_3: Stochastic Oscillator %K
-10. ATR_14: Average True Range (Gestión de riesgo dinámico)
-11. Dist_SMA200: Distancia % al SMA 200 (Contexto largo plazo)
-12. BBW_20_2.0: Bollinger Band Width (NUEVO - Medida de volatilidad)
-13. ROC_10: Rate of Change (NUEVO - Momentum de corto plazo)
+10. Dist_SMA200: Distancia % al SMA 200 (Contexto largo plazo)
 
-Evolución v3.1: Añadidos indicadores de volatilidad (BBW) y momentum (ROC)
-para enriquecer el contexto del mercado y mejorar las predicciones del modelo.
+CARACTERÍSTICAS CALCULADAS PERO NO USADAS EN EL MODELO (3):
+------------------------------------------------------------
+11. ATR_14: Average True Range → SOLO para gestión de riesgo dinámico
+12. BBW_20_2.0: Bollinger Band Width → NO usado en v3.3
+13. ROC_10: Rate of Change → NO usado en v3.3
+
+Filosofía v3.3: El modelo predice con las señales probadas de v2.1,
+pero el sistema de riesgo se ajusta dinámicamente usando ATR (v3.0).
 """
 
 import pandas as pd

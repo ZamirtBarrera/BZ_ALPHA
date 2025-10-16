@@ -145,49 +145,30 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
         logger.info(f"[SUCCESS] Dataset preparado: {len(datos_completos)} registros")
         
         # ====================================================================
-        # PASO 2.5: OPTIMIZACIÓN DE HIPERPARÁMETROS CON OPTUNA
+        # PASO 2.5: HIPERPARÁMETROS FIJOS (v3.3 - SIN OPTUNA)
         # ====================================================================
         logger.info("\n" + "=" * 60)
-        logger.info("[STEP 2.5] OPTIMIZACIÓN DE HIPERPARÁMETROS CON OPTUNA")
+        logger.info("[STEP 2.5] CONFIGURACIÓN DE HIPERPARÁMETROS (FIJOS v2.1)")
         logger.info("=" * 60)
         
-        # Importar optimizador de Optuna
-        from src.strategies.btc_swing_v1 import hyperparameter_optimizer
+        # Hiperparámetros fijos de la versión v2.1 (probados y exitosos)
+        # NO usamos Optuna en v3.3 - mantenemos los parámetros que funcionan
+        best_params = None  # None = usar valores por defecto en model_trainer
         
-        # Crear subconjunto de datos para optimización (primeros 3 años)
-        fecha_inicio_optim = datos_completos.index[0]
-        fecha_fin_optim = fecha_inicio_optim + pd.DateOffset(years=3)
-        
-        # Asegurar que no excedemos los datos disponibles
-        if fecha_fin_optim > datos_completos.index[-1]:
-            fecha_fin_optim = datos_completos.index[-1]
-        
-        datos_optimizacion = datos_completos.loc[fecha_inicio_optim:fecha_fin_optim].copy()
-        
-        logger.info("[OPTIM] Conjunto de datos para optimización:")
-        logger.info(f"        - Fecha inicio: {datos_optimizacion.index[0].date()}")
-        logger.info(f"        - Fecha fin: {datos_optimizacion.index[-1].date()}")
-        logger.info(f"        - Total registros: {len(datos_optimizacion)}")
-        
-        # Ejecutar optimización con Optuna
-        # n_trials controla cuántas configuraciones probar (más trials = mejor resultado pero más tiempo)
-        best_params = hyperparameter_optimizer.optimize_hyperparameters(
-            datos=datos_optimizacion,
-            features=asset_config.FEATURES,
-            target=asset_config.TARGET,
-            n_trials=50  # Ajustar según tiempo disponible (50-100 es un buen balance)
-        )
-        
-        logger.info("\n[SUCCESS] ✅ Optimización con Optuna completada")
-        logger.info("[INFO] Mejores hiperparámetros a usar en Walk-Forward Analysis:")
-        for param, value in best_params.items():
-            logger.info(f"       * {param}: {value}")
+        logger.info("[HIPERPARAMS] Usando hiperparámetros fijos de v2.1:")
+        logger.info("              • n_estimators: 100")
+        logger.info("              • max_depth: 5")
+        logger.info("              • learning_rate: 0.1")
+        logger.info("              • subsample: 0.8")
+        logger.info("              • colsample_bytree: 0.8")
+        logger.info("[INFO] No se ejecuta optimización con Optuna en v3.3")
+        logger.info("[INFO] Estrategia: Motor de señales v2.1 + Gestión de riesgo v3.0")
         
         # ====================================================================
-        # PASO 3: WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS OPTIMIZADOS
+        # PASO 3: WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS FIJOS
         # ====================================================================
         logger.info("\n" + "=" * 60)
-        logger.info("[STEP 3] WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS OPTIMIZADOS")
+        logger.info("[STEP 3] WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS FIJOS v2.1")
         logger.info("=" * 60)
         
         predicciones_consolidadas = backtester.ejecutar_walk_forward_analysis(
