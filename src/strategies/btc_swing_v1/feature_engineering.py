@@ -1,10 +1,10 @@
 """
-BZ Alpha - Ingeniería de Características v3.0 (GUARDIÁN DE RIESGO)
+BZ Alpha - Ingeniería de Características v3.1 (ENRIQUECIMIENTO)
 Módulo para crear características técnicas usando pandas-ta.
 
-VERSIÓN 3.0: GESTIÓN DE RIESGO DINÁMICO
-========================================
-Este módulo genera 11 características (9 óptimas + 2 avanzadas):
+VERSIÓN 3.1: ENRIQUECIMIENTO DE CARACTERÍSTICAS
+================================================
+Este módulo genera 13 características (9 óptimas + 4 avanzadas):
 1. SMA_20: Media móvil simple 20 períodos
 2. SMA_50: Media móvil simple 50 períodos  
 3. Return: Retorno diario
@@ -12,13 +12,15 @@ Este módulo genera 11 características (9 óptimas + 2 avanzadas):
 5. RSI: Relative Strength Index
 6. ADX_14: Average Directional Index
 7. MACDh_12_26_9: MACD Histograma
-8. BBP_20_2.0_2.0: Bollinger Bands %B
+8. BBP_20_2.0_2.0: Bollinger Bands %B (posición relativa)
 9. STOCHk_14_3_3: Stochastic Oscillator %K
-10. ATR_14: Average True Range (NUEVO - Gestión de riesgo dinámico)
+10. ATR_14: Average True Range (Gestión de riesgo dinámico)
 11. Dist_SMA200: Distancia % al SMA 200 (Contexto largo plazo)
+12. BBW_20_2.0: Bollinger Band Width (NUEVO - Medida de volatilidad)
+13. ROC_10: Rate of Change (NUEVO - Momentum de corto plazo)
 
-Evolución: ATR_14 permite ajustar el tamaño de posición dinámicamente
-según la volatilidad del mercado para reducir el drawdown máximo.
+Evolución v3.1: Añadidos indicadores de volatilidad (BBW) y momentum (ROC)
+para enriquecer el contexto del mercado y mejorar las predicciones del modelo.
 """
 
 import pandas as pd
@@ -92,6 +94,13 @@ def crear_caracteristicas(datos: pd.DataFrame, target_column: str = 'Target') ->
         if isinstance(bbands_data, pd.DataFrame):
             # Nos interesa %B (BBP), que muestra la posición relativa del precio
             df['BBP_20_2.0_2.0'] = bbands_data['BBP_20_2.0_2.0']
+            
+            # También extraemos BBW (Bollinger Band Width)
+            # BBW mide el ancho de las bandas como % del precio
+            # Valores altos = Alta volatilidad / Expansión
+            # Valores bajos = Baja volatilidad / Contracción (squeeze)
+            # NOTA: pandas-ta nombra esta columna como BBB_20_2.0_2.0 (Bollinger Band Bandwidth)
+            df['BBW_20_2.0'] = bbands_data['BBB_20_2.0_2.0']
         
         # ====================================================================
         # OSCILADOR ESTOCÁSTICO usando pandas-ta
@@ -108,6 +117,15 @@ def crear_caracteristicas(datos: pd.DataFrame, target_column: str = 'Target') ->
         # Valores altos = alta volatilidad (mercado nervioso)
         # Valores bajos = baja volatilidad (mercado tranquilo)
         df['ATR_14'] = ta.atr(df['High'], df['Low'], df['Close'], length=14)
+        
+        # ====================================================================
+        # RATE OF CHANGE (ROC) - INDICADOR DE MOMENTUM
+        # ====================================================================
+        # ROC 10: Mide el cambio porcentual del precio en los últimos 10 días
+        # Valores positivos = Momentum alcista (precio subiendo)
+        # Valores negativos = Momentum bajista (precio cayendo)
+        # ROC = ((Precio_actual - Precio_hace_10_días) / Precio_hace_10_días) * 100
+        df['ROC_10'] = ta.roc(df['Close'], length=10)
         
         # ====================================================================
         # CONTEXTO DE LARGO PLAZO - SMA 200
