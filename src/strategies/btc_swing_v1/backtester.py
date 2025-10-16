@@ -365,6 +365,12 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
         # Variables para tracking de riesgo dinámico
         risk_factors_usados = []
         volatilidades_detectadas = []
+        
+        # ====================================================================
+        # NUEVO: REGISTRO DE OPERACIONES PARA ANÁLISIS DE TRADES
+        # ====================================================================
+        trades_log = []  # Lista para registrar cada operación cerrada
+        fecha_entrada = None  # Fecha de entrada del trade actual
 
         for idx, (fecha, row) in enumerate(backtest_df.iterrows()):
             precio_actual = row['Close']
@@ -403,6 +409,8 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                     cantidad_activo = 0.0
                     
                     razon_salida = "TSL activado" if precio_actual < nivel_tsl else "Señal de venta (0)"
+                    exit_reason = "TSL" if precio_actual < nivel_tsl else "Signal"
+                    
                     logger.debug(f"✅ [VENTA EJECUTADA] Razón: {razon_salida}")
                     logger.debug(f"   → Vendido: {cantidad_antes:.8f} unidades a ${precio_actual:.2f}")
                     logger.debug(f"   → Valor bruto de venta: ${valor_venta:.2f}")
@@ -410,6 +418,29 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                     logger.debug(f"   → Valor neto añadido al efectivo: ${valor_venta * (1 - asset_config.COSTOS_TRANSACCION):.2f}")
                     logger.debug(f"   → Efectivo antes: ${efectivo_antes:.2f} | Efectivo después: ${efectivo:.2f}")
                     logger.debug(f"[ESTADO POST-VENTA] Efectivo=${efectivo:.2f}, Cantidad Activo={cantidad_activo:.8f}, Capital Total=${efectivo:.2f}")
+                    
+                    # ====================================================================
+                    # REGISTRAR OPERACIÓN CERRADA EN TRADES_LOG
+                    # ====================================================================
+                    if fecha_entrada is not None:
+                        holding_period = (fecha - fecha_entrada).days
+                        return_pct = ((precio_actual - precio_entrada) / precio_entrada) * 100
+                        
+                        trade_record = {
+                            'entry_date': fecha_entrada,
+                            'exit_date': fecha,
+                            'holding_period': holding_period,
+                            'entry_price': precio_entrada,
+                            'exit_price': precio_actual,
+                            'return_pct': return_pct,
+                            'exit_reason': exit_reason
+                        }
+                        trades_log.append(trade_record)
+                        
+                        logger.debug(f"📊 [TRADE REGISTRADO] Entrada: {fecha_entrada.date()} | Salida: {fecha.date()} | Días: {holding_period} | Retorno: {return_pct:.2f}% | Razón: {exit_reason}")
+                        
+                        # Resetear fecha_entrada
+                        fecha_entrada = None
                 else:
                     logger.debug(f"⚪ [MANTENER POSICIÓN] Todas las condiciones de salida son False. Manteniendo posición.")
 
@@ -479,7 +510,11 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                 precio_maximo_trade = precio_actual
                 num_operaciones += 1
                 
+                # Registrar fecha de entrada para el trade
+                fecha_entrada = fecha
+                
                 logger.debug(f"✅ [COMPRA EJECUTADA] Operación #{num_operaciones}")
+                logger.debug(f"   → Fecha entrada: {fecha_entrada.date()}")
                 logger.debug(f"   → Volatilidad: {nivel_volatilidad} | Risk Factor: {risk_factor:.0%}")
                 logger.debug(f"   → Monto invertido: ${monto_a_invertir:.2f} ({risk_factor:.0%} de ${efectivo_antes:.2f})")
                 logger.debug(f"   → Comisión: ${monto_a_invertir * asset_config.COSTOS_TRANSACCION:.2f}")
@@ -531,6 +566,74 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
         backtest_df['Strategy_Equity'] = equity_curve
         backtest_df['Market_Return'] = backtest_df['Close'].pct_change().fillna(0)
         backtest_df['Buy_and_Hold_Equity'] = CAPITAL_INICIAL * (1 + backtest_df['Market_Return']).cumprod()
+        
+        # ====================================================================
+        # NUEVO: REPORTE DE ANÁLISIS DE TRADES
+        # ====================================================================
+        if trades_log:
+            logger.info("\n" + "=" * 70)
+            logger.info("📊 REPORTE DE ANÁLISIS DE TRADES v3.4")
+            logger.info("=" * 70)
+            
+            # Convertir lista de trades a DataFrame
+            trades_df = pd.DataFrame(trades_log)
+            
+            # Guardar CSV en reports/
+            os.makedirs('reports', exist_ok=True)
+            csv_filename = 'reports/trade_log_v3.4.csv'
+            trades_df.to_csv(csv_filename, index=False)
+            logger.info(f"[TRADES] Registro guardado en: {csv_filename}")
+            
+            # Separar operaciones ganadoras y perdedoras
+            winning_trades = trades_df[trades_df['return_pct'] > 0]
+            losing_trades = trades_df[trades_df['return_pct'] <= 0]
+            
+            total_trades = len(trades_df)
+            num_winning = len(winning_trades)
+            num_losing = len(losing_trades)
+            
+            # Calcular métricas clave
+            win_rate = (num_winning / total_trades * 100) if total_trades > 0 else 0
+            avg_win = winning_trades['return_pct'].mean() if num_winning > 0 else 0
+            avg_loss = losing_trades['return_pct'].mean() if num_losing > 0 else 0
+            
+            # Profit Factor: Ganancia Total / Pérdida Total (en valor absoluto)
+            total_gains = winning_trades['return_pct'].sum() if num_winning > 0 else 0
+            total_losses = abs(losing_trades['return_pct'].sum()) if num_losing > 0 else 0
+            profit_factor = (total_gains / total_losses) if total_losses > 0 else float('inf')
+            
+            # Duración promedio de las operaciones
+            avg_holding_period = trades_df['holding_period'].mean()
+            
+            # Desglose por razón de cierre
+            tsl_exits = len(trades_df[trades_df['exit_reason'] == 'TSL'])
+            signal_exits = len(trades_df[trades_df['exit_reason'] == 'Signal'])
+            
+            # Mostrar reporte
+            logger.info(f"\n[TRADES] Total de Operaciones Cerradas: {total_trades}")
+            logger.info(f"[TRADES] Operaciones Ganadoras: {num_winning} ({num_winning/total_trades*100:.1f}%)")
+            logger.info(f"[TRADES] Operaciones Perdedoras: {num_losing} ({num_losing/total_trades*100:.1f}%)")
+            logger.info(f"\n[MÉTRICAS]")
+            logger.info(f"  • Tasa de Acierto (Win Rate):        {win_rate:.2f}%")
+            logger.info(f"  • Beneficio Promedio por Ganadora:   {avg_win:+.2f}%")
+            logger.info(f"  • Pérdida Promedio por Perdedora:    {avg_loss:.2f}%")
+            logger.info(f"  • Profit Factor:                     {profit_factor:.2f}")
+            logger.info(f"  • Duración Promedio de Operaciones:  {avg_holding_period:.1f} días")
+            logger.info(f"\n[CIERRES]")
+            logger.info(f"  • Cerradas por TSL:                  {tsl_exits} ({tsl_exits/total_trades*100:.1f}%)")
+            logger.info(f"  • Cerradas por Señal:                {signal_exits} ({signal_exits/total_trades*100:.1f}%)")
+            
+            # Mostrar mejor y peor operación
+            best_trade = trades_df.loc[trades_df['return_pct'].idxmax()]
+            worst_trade = trades_df.loc[trades_df['return_pct'].idxmin()]
+            
+            logger.info(f"\n[EXTREMOS]")
+            logger.info(f"  • Mejor Operación:  {best_trade['return_pct']:+.2f}% ({best_trade['entry_date'].date()} → {best_trade['exit_date'].date()})")
+            logger.info(f"  • Peor Operación:   {worst_trade['return_pct']:+.2f}% ({worst_trade['entry_date'].date()} → {worst_trade['exit_date'].date()})")
+            
+            logger.info("=" * 70)
+        else:
+            logger.warning("\n[TRADES] No se registraron operaciones cerradas durante el backtest")
         
         # ====================================================================
         # REPORTE DE GUARDIÁN DE RIESGO v3.0
