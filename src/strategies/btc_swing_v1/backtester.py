@@ -1,14 +1,24 @@
 """
-BZ Alpha - Backtester v3.0 (GUARDIÁN DE RIESGO)
+BZ Alpha - Backtester v3.5 (SALIDA ASIMÉTRICA)
 Módulo crítico para Walk-Forward Analysis y Backtesting.
 
-VERSIÓN 3.0: GESTIÓN DE RIESGO DINÁMICO
-========================================
+VERSIÓN 3.5: LÓGICA DE SALIDA ASIMÉTRICA (NUEVO)
+=================================================
 - Estrategia: Long-Only con Walk-Forward Analysis
 - Trailing Stop Loss: 20% (optimizado mediante experimentación)
-- Tamaño de Posición Dinámico: Basado en ATR (NUEVO)
+- Tamaño de Posición Dinámico: Basado en ATR
+- SALIDA ASIMÉTRICA: Más estricta que entrada para dejar correr ganancias
 - Sin look-ahead bias: Predicciones out-of-sample con shift
 - Simulación realista: Costos de transacción incluidos
+
+LÓGICA DE SALIDA ASIMÉTRICA v3.5
+=================================
+Condición de ENTRADA: Señal = 1
+Condición de SALIDA: TSL activado O (Señal = 0 Y Precio < SMA_20)
+
+Objetivo: Ser más "paciente" con operaciones ganadoras
+- Si señal = 0 pero precio > SMA_20 → MANTENER posición
+- Solo salir cuando hay confirmación bajista (cruce bajo SMA_20)
 
 CORRECCIONES CRÍTICAS IMPLEMENTADAS
 ====================================
@@ -17,10 +27,12 @@ CORRECCIONES CRÍTICAS IMPLEMENTADAS
 ✓ Corrección #3: TSL dinámico desde precio_maximo_trade
 ✓ Corrección #4: Tamaño de posición dinámico basado en volatilidad (ATR)
 ✓ Corrección #5: Contabilidad de venta corregida - SUMAR efectivo en vez de REEMPLAZAR
+✓ Corrección #6: Análisis detallado de trades (v3.4)
+✓ Corrección #7: Lógica de salida asimétrica (v3.5)
 
 GUARDIÁN DE RIESGO v3.0
 ========================
-El backtester ahora ajusta el tamaño de posición dinámicamente:
+El backtester ajusta el tamaño de posición dinámicamente:
 - ATR > Cuantil 75 (Alta volatilidad) → Risk Factor: 5%
 - ATR < Cuantil 25 (Baja volatilidad) → Risk Factor: 12%
 - ATR en rango normal → Risk Factor: 10%
@@ -392,11 +404,19 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
             if en_posicion:
                 nivel_tsl = precio_maximo_trade * (1 - tsl_a_usar)
                 
-                logger.debug(f"[EVALUANDO SALIDA] Precio Máximo Trade: ${precio_maximo_trade:.2f} | Nivel TSL: ${nivel_tsl:.2f}")
-                logger.debug(f"[EVALUANDO SALIDA] Condiciones: precio_actual < nivel_tsl = {precio_actual < nivel_tsl} | signal == 0 = {signal == 0}")
+                # Obtener SMA_20 para lógica de salida asimétrica
+                sma_20 = row.get('SMA_20', precio_actual)  # Fallback al precio actual si no existe
                 
-                # Verificar condiciones de salida
-                if precio_actual < nivel_tsl or signal == 0:
+                logger.debug(f"[EVALUANDO SALIDA] Precio Máximo Trade: ${precio_maximo_trade:.2f} | Nivel TSL: ${nivel_tsl:.2f}")
+                logger.debug(f"[EVALUANDO SALIDA] SMA_20: ${sma_20:.2f} | Precio actual: ${precio_actual:.2f}")
+                logger.debug(f"[EVALUANDO SALIDA] Condiciones: precio_actual < nivel_tsl = {precio_actual < nivel_tsl} | signal == 0 = {signal == 0} | precio_actual < SMA_20 = {precio_actual < sma_20}")
+                
+                # ====================================================================
+                # LÓGICA DE SALIDA ASIMÉTRICA v3.5
+                # Condición: TSL activado O (Señal 0 Y Precio < SMA_20)
+                # Objetivo: Salidas más estrictas = dejar correr las ganancias
+                # ====================================================================
+                if precio_actual < nivel_tsl or (signal == 0 and precio_actual < sma_20):
                     logger.debug(f"🔴 [INTENTO DE VENTA] en_posicion={en_posicion}, señal={signal}, precio_actual=${precio_actual:.2f}, stop_loss_price=${nivel_tsl:.2f}")
                     
                     # Guardar valores antes de la venta para el log
@@ -408,8 +428,16 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                     efectivo = efectivo + (valor_venta * (1 - asset_config.COSTOS_TRANSACCION))
                     cantidad_activo = 0.0
                     
-                    razon_salida = "TSL activado" if precio_actual < nivel_tsl else "Señal de venta (0)"
-                    exit_reason = "TSL" if precio_actual < nivel_tsl else "Signal"
+                    # Determinar razón de salida según la lógica asimétrica v3.5
+                    if precio_actual < nivel_tsl:
+                        razon_salida = "TSL activado"
+                        exit_reason = "TSL"
+                    elif signal == 0 and precio_actual < sma_20:
+                        razon_salida = "Señal 0 + Cruce SMA20"
+                        exit_reason = "Signal+SMA20"
+                    else:
+                        razon_salida = "Condición de salida"
+                        exit_reason = "Other"
                     
                     logger.debug(f"✅ [VENTA EJECUTADA] Razón: {razon_salida}")
                     logger.debug(f"   → Vendido: {cantidad_antes:.8f} unidades a ${precio_actual:.2f}")

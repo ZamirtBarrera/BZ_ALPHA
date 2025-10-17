@@ -733,8 +733,12 @@ def ejecutar_bot_en_vivo(asset_name: str = 'btc_usd', strategy_name: str = 'btc_
         # Obtener las características del último día disponible
         ultimas_features = datos_con_features[asset_config.FEATURES].iloc[-1:].copy()
         
+        # Obtener SMA_20 para lógica de salida asimétrica v3.5
+        sma_20_actual = datos_con_features['SMA_20'].iloc[-1] if 'SMA_20' in datos_con_features.columns else precio_actual
+        
         logger.info("[FEATURES] ✅ Características generadas para el último día")
         logger.info(f"[FEATURES] Fecha de las features: {datos_con_features.index[-1].date()}")
+        logger.info(f"[FEATURES] SMA_20 actual: ${sma_20_actual:.2f} (para lógica de salida asimétrica v3.5)")
         
         # Mostrar valores de las características
         logger.info("[FEATURES] Valores de las características:")
@@ -903,43 +907,75 @@ def ejecutar_bot_en_vivo(asset_name: str = 'btc_usd', strategy_name: str = 'btc_
                 f"🕐 {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}"
             )
         
-        # CASO 3: SEÑAL DE MANTENER EFECTIVO + CON POSICIÓN → CERRAR POSICIÓN
+        # CASO 3: SEÑAL DE MANTENER EFECTIVO + CON POSICIÓN → EVALUAR CIERRE CON LÓGICA ASIMÉTRICA v3.5
         elif decision_final == "MANTENER EFECTIVO" and tenemos_posicion:
-            logger.info("[DECISIÓN] 🔴 CERRAR POSICIÓN (Señal MANTENER EFECTIVO + Tenemos posición)")
-            logger.info("[DECISIÓN] Procediendo a cerrar posición...")
-            logger.info(f"[POSICIÓN] Cantidad a cerrar: {posicion_actual['qty']:.6f}")
+            logger.info("[DECISIÓN] ⚠️ EVALUANDO CIERRE DE POSICIÓN (Señal MANTENER EFECTIVO + Tenemos posición)")
+            logger.info("[DECISIÓN] 🔍 Aplicando lógica de salida ASIMÉTRICA v3.5...")
+            logger.info(f"[POSICIÓN] Cantidad actual: {posicion_actual['qty']:.6f}")
             logger.info(f"[POSICIÓN] Precio de entrada: ${posicion_actual['avg_entry_price']:,.2f}")
             logger.info(f"[POSICIÓN] Precio actual: ${precio_actual:,.2f}")
+            logger.info(f"[POSICIÓN] SMA_20 actual: ${sma_20_actual:.2f}")
             logger.info(f"[POSICIÓN] P&L estimado: ${posicion_actual['unrealized_pl']:,.2f}")
             
-            # Cerrar posición
-            resultado_cierre = alpaca.cerrar_posicion(asset_config.TICKER)
-            
-            if resultado_cierre:
-                orden_ejecutada = True
-                accion_realizada = "VENTA EJECUTADA (Cierre de posición)"
-                logger.info("[ORDEN] ✅ POSICIÓN CERRADA EXITOSAMENTE")
+            # ====================================================================
+            # LÓGICA DE SALIDA ASIMÉTRICA v3.5
+            # Solo cerrar si: Señal 0 Y Precio < SMA_20
+            # Objetivo: Ser más "paciente" con operaciones ganadoras
+            # ====================================================================
+            if precio_actual < sma_20_actual:
+                logger.info("[SALIDA ASIMÉTRICA] ✅ Condición confirmada: Precio < SMA_20")
+                logger.info("[SALIDA ASIMÉTRICA] 🔴 Procediendo a cerrar posición...")
                 
+                # Cerrar posición
+                resultado_cierre = alpaca.cerrar_posicion(asset_config.TICKER)
+                
+                if resultado_cierre:
+                    orden_ejecutada = True
+                    accion_realizada = "VENTA EJECUTADA (Salida Asimétrica v3.5: Señal 0 + Cruce SMA20)"
+                    logger.info("[ORDEN] ✅ POSICIÓN CERRADA EXITOSAMENTE")
+                    
+                    mensaje_notificacion = (
+                        f"🔴 *ORDEN DE VENTA EJECUTADA*\n"
+                        f"*(Lógica Asimétrica v3.5)*\n\n"
+                        f"📊 *Activo:* {asset_config.TICKER}\n"
+                        f"💰 *Precio:* ${precio_actual:,.2f}\n"
+                        f"📊 *SMA_20:* ${sma_20_actual:.2f}\n"
+                        f"📉 *Cantidad cerrada:* {posicion_actual['qty']:.6f}\n"
+                        f"💵 *Precio entrada:* ${posicion_actual['avg_entry_price']:,.2f}\n"
+                        f"📈 *P&L realizado:* ${posicion_actual['unrealized_pl']:,.2f} ({posicion_actual['unrealized_plpc']:.2%})\n\n"
+                        f"✅ *Condición:* Señal 0 + Precio < SMA_20\n"
+                        f"💵 Posición cerrada, volvemos a efectivo.\n"
+                        f"🕐 {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                    )
+                else:
+                    logger.error("[ORDEN] ❌ ERROR al cerrar posición")
+                    accion_realizada = "ERROR EN CIERRE"
+                    mensaje_notificacion = (
+                        f"🚨 *ERROR AL CERRAR POSICIÓN*\n\n"
+                        f"❌ No se pudo cerrar la posición.\n"
+                        f"📊 *Activo:* {asset_config.TICKER}\n\n"
+                        f"Revisa los logs para más detalles."
+                    )
+            else:
+                # Precio >= SMA_20: Mantenemos la posición aunque la señal sea 0
+                logger.info("[SALIDA ASIMÉTRICA] ⚠️ Condición NO cumplida: Precio >= SMA_20")
+                logger.info("[SALIDA ASIMÉTRICA] 💎 MANTENIENDO posición abierta (dejando correr ganancias)")
+                logger.info(f"[SALIDA ASIMÉTRICA] Precio actual (${precio_actual:,.2f}) >= SMA_20 (${sma_20_actual:.2f})")
+                
+                accion_realizada = "HOLD - SALIDA ASIMÉTRICA (Señal 0 pero Precio > SMA_20)"
                 mensaje_notificacion = (
-                    f"🔴 *ORDEN DE VENTA EJECUTADA*\n"
-                    f"*(Cierre de posición)*\n\n"
+                    f"💎 *HOLD: DEJANDO CORRER GANANCIAS*\n"
+                    f"*(Lógica Asimétrica v3.5)*\n\n"
                     f"📊 *Activo:* {asset_config.TICKER}\n"
                     f"💰 *Precio:* ${precio_actual:,.2f}\n"
-                    f"📉 *Cantidad cerrada:* {posicion_actual['qty']:.6f}\n"
-                    f"💵 *Precio entrada:* ${posicion_actual['avg_entry_price']:,.2f}\n"
-                    f"📈 *P&L realizado:* ${posicion_actual['unrealized_pl']:,.2f} ({posicion_actual['unrealized_plpc']:.2%})\n\n"
-                    f"✅ Posición cerrada exitosamente.\n"
-                    f"💵 Volvemos a efectivo completo.\n"
+                    f"📊 *SMA_20:* ${sma_20_actual:.2f}\n"
+                    f"📊 *Cantidad:* {posicion_actual['qty']:.6f}\n"
+                    f"💵 *Valor posición:* ${posicion_actual['market_value']:,.2f}\n"
+                    f"📈 *P&L:* ${posicion_actual['unrealized_pl']:,.2f} ({posicion_actual['unrealized_plpc']:.2%})\n\n"
+                    f"⚠️ *Señal:* Modelo dice 0 (vender)\n"
+                    f"✅ *Precio > SMA_20:* Mantenemos posición\n"
+                    f"💎 Siendo pacientes con operaciones ganadoras\n"
                     f"🕐 {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}"
-                )
-            else:
-                logger.error("[ORDEN] ❌ ERROR al cerrar posición")
-                accion_realizada = "ERROR EN CIERRE"
-                mensaje_notificacion = (
-                    f"🚨 *ERROR AL CERRAR POSICIÓN*\n\n"
-                    f"❌ No se pudo cerrar la posición.\n"
-                    f"📊 *Activo:* {asset_config.TICKER}\n\n"
-                    f"Revisa los logs para más detalles."
                 )
         
         # CASO 4: SEÑAL DE MANTENER EFECTIVO + SIN POSICIÓN → MANTENER FUERA
