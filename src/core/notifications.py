@@ -8,6 +8,7 @@ y decisiones de trading importantes.
 """
 
 import os
+import re
 import asyncio
 from typing import Optional
 from src.core.logger_config import get_logger
@@ -48,6 +49,29 @@ def verificar_configuracion_telegram() -> bool:
     return True
 
 
+def _escape_markdown(text: str) -> str:
+    r"""
+    Escapa caracteres especiales para MarkdownV2 de Telegram.
+    
+    MarkdownV2 requiere que ciertos caracteres sean escapados con backslash
+    para evitar errores de parsing. Esta función maneja automáticamente el escapado.
+    
+    Args:
+        text: Texto que puede contener caracteres especiales
+    
+    Returns:
+        Texto con todos los caracteres especiales escapados
+    """
+    # Lista de caracteres especiales en MarkdownV2
+    # Según la documentación de Telegram Bot API
+    caracteres_especiales = r'_*[]()~`>#+-=|{}.!'
+    
+    # Escapar cada carácter especial anteponiendo una barra invertida
+    texto_escapado = re.sub(f'([{re.escape(caracteres_especiales)}])', r'\\\1', text)
+    
+    return texto_escapado
+
+
 async def enviar_mensaje_telegram_async(mensaje: str, silencioso: bool = False) -> bool:
     """
     Función asíncrona que envía un mensaje a Telegram.
@@ -83,11 +107,14 @@ async def enviar_mensaje_telegram_async(mensaje: str, silencioso: bool = False) 
         # Crear instancia del bot
         bot = Bot(token=token)
         
+        # Escapar caracteres especiales para MarkdownV2
+        mensaje_escapado = _escape_markdown(mensaje)
+        
         # Enviar mensaje (asíncrono)
         await bot.send_message(
             chat_id=chat_id,
-            text=mensaje,
-            parse_mode='Markdown',
+            text=mensaje_escapado,
+            parse_mode='MarkdownV2',
             disable_notification=silencioso
         )
         
