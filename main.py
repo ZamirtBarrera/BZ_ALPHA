@@ -148,7 +148,7 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
         # PASO 2.5: OPTIMIZACIÓN MULTI-OBJETIVO DE HIPERPARÁMETROS CON OPTUNA
         # ====================================================================
         logger.info("\n" + "=" * 60)
-        logger.info("[STEP 2.5] OPTIMIZACIÓN MULTI-OBJETIVO CON OPTUNA (v3.4)")
+        logger.info("[STEP 2.5] OPTIMIZACIÓN MULTI-OBJETIVO CON OPTUNA (v3.5)")
         logger.info("=" * 60)
         
         # Inicializar best_params con None (será poblado por la optimización)
@@ -174,6 +174,7 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
             logger.info(f"        - Fecha inicio: {datos_optimizacion.index[0].date()}")
             logger.info(f"        - Fecha fin: {datos_optimizacion.index[-1].date()}")
             logger.info(f"        - Total registros: {len(datos_optimizacion)}")
+            logger.info(f"        - Características (features): {len(asset_config.FEATURES)}")
             logger.info("[OPTIM] Objetivos: Maximizar Sharpe Ratio (60%) + Rendimiento Total (40%)")
             
             # Ejecutar optimización multi-objetivo con Optuna
@@ -189,6 +190,7 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
             )
             
             logger.info("\n[SUCCESS] ✅ Optimización multi-objetivo completada exitosamente")
+            logger.info(f"[INFO] Modelo optimizado con {len(asset_config.FEATURES)} características")
             logger.info("[INFO] Hiperparámetros equilibrados (riesgo-retorno) a usar en Walk-Forward Analysis:")
             for param, value in best_params.items():
                 logger.info(f"       * {param}: {value}")
