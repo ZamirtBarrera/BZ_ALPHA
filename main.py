@@ -179,14 +179,15 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
             
             # Ejecutar optimización multi-objetivo con Optuna
             logger.info("\n[OPTIM] 🚀 Iniciando proceso de optimización...")
+            logger.info("[OPTIM] Búsqueda EXHAUSTIVA con 100 trials configurada")
             logger.info("[OPTIM] Esto puede tomar varios minutos. Por favor, espere...")
             
-            # n_trials controla cuántas configuraciones probar (50-100 recomendado)
+            # n_trials=100: Búsqueda exhaustiva para máximo rendimiento
             best_params = hyperparameter_optimizer.optimize_hyperparameters(
                 datos=datos_optimizacion,
                 features=asset_config.FEATURES,
                 target=asset_config.TARGET,
-                n_trials=50  # Ajustar según tiempo disponible
+                n_trials=100  # Búsqueda exhaustiva (Lead ML Engineer configuración)
             )
             
             logger.info("\n[SUCCESS] ✅ Optimización multi-objetivo completada exitosamente")
