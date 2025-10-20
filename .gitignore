@@ -1,32 +1,28 @@
-# Entorno Virtual
+# Entornos Virtuales y Dependencias de Python
 venv/
-/venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
 
-# Archivos de datos key
+# Archivos de configuración de entorno local
 .env
 
-# Archivos de Python Cache
-__pycache__/
-*.py[cod]
-
-# Archivos generados por el script
-/data/*.csv
-/charts/*.png
-*.sqlite
-*.joblib
-*.log
-
-# Modelos entrenados
+# Carpetas de archivos generados por BZ Alpha
+logs/
+charts/
 models/
-*.joblib
+reports/
 
-# Archivos de configuración de IDEs
+# Archivos de datos, caché y logs (ignorar TODOS los CSV y logs en cualquier lugar)
+*.csv
+*.log
+*.joblib
+*.sqlite
+
+# Archivos de sistema y configuración de IDE
 .vscode/
 .idea/
-*.DS_Store
-
-# Archivos de Jupyter Notebook
-.ipynb_checkpoints
-
-# Archivos de sistema operativo
+.DS_Store
 Thumbs.db
+.ipynb_checkpoints
