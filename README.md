@@ -1,3 +1,6 @@
+./venv/Scripts/python.exe main.py
+./venv/Scripts/python.exe run_bot.py
+
 # 🚀 BZ Alpha - Sistema de Trading Algorítmico v2.1-risk-managed
 
 Sistema profesional de trading algorítmico con Machine Learning para Bitcoin (BTC-USD).
