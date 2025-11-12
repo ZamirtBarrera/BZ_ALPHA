@@ -64,26 +64,40 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             return None
         
         # Crear y entrenar el modelo XGBoost
-        # Versión v3.4 (OPTIMIZACIÓN MULTI-OBJETIVO): Hiperparámetros optimizados por Optuna
+        # Versión v3.5 (OPTIMIZACIÓN MULTI-OBJETIVO): Hiperparámetros optimizados por Optuna
         # Usar parámetros optimizados si están disponibles, sino usar valores por defecto
         if params_optimizados is not None:
-            modelo = xgb.XGBClassifier(
-                n_estimators=params_optimizados.get('n_estimators', 100),
-                max_depth=params_optimizados.get('max_depth', 5),
-                learning_rate=params_optimizados.get('learning_rate', 0.1),
-                subsample=params_optimizados.get('subsample', 0.8),
-                colsample_bytree=params_optimizados.get('colsample_bytree', 0.8),
-                min_child_weight=params_optimizados.get('min_child_weight', 1),
-                gamma=params_optimizados.get('gamma', 0.0),
-                reg_alpha=params_optimizados.get('reg_alpha', 0.0),
-                reg_lambda=params_optimizados.get('reg_lambda', 1.0),
-                objective='binary:logistic',
-                eval_metric='logloss',
-                random_state=42,
-                n_jobs=-1
-            )
+            logger.info("[MODEL] ✅ Usando hiperparámetros OPTIMIZADOS por Optuna:")
+            for param, value in params_optimizados.items():
+                logger.info(f"[MODEL]    - {param}: {value}")
+            
+            # Parámetros fijos que siempre deben estar presentes
+            params_fijos = {
+                'objective': 'binary:logistic',
+                'eval_metric': 'logloss',
+                'random_state': 42,
+                'n_jobs': -1
+            }
+            
+            # Combinar parámetros optimizados con parámetros fijos (los fijos sobrescriben si hay conflicto)
+            params_finales = {**params_optimizados, **params_fijos}
+            
+            # CORRECCIÓN CRÍTICA: Usar **params_finales para desempaquetar TODOS los parámetros
+            print(f"DEBUG: Parámetros FINALES pasados a XGBoost: {params_finales}") # Línea de Debug Temporal
+            modelo = xgb.XGBClassifier(**params_finales)
         else:
             # Parámetros por defecto si no hay optimización
+            logger.warning("[MODEL] ⚠️ Usando hiperparámetros POR DEFECTO (NO optimizados):")
+            default_params = {
+                'n_estimators': 100,
+                'max_depth': 5,
+                'learning_rate': 0.1,
+                'subsample': 0.8,
+                'colsample_bytree': 0.8
+            }
+            for param, value in default_params.items():
+                logger.info(f"[MODEL]    - {param}: {value}")
+            
             modelo = xgb.XGBClassifier(
                 n_estimators=100,
                 max_depth=5,
@@ -96,14 +110,24 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
                 n_jobs=-1
             )
         
+        logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo...")
         modelo.fit(X_train, y_train)
         
         # Calcular accuracy en el conjunto de entrenamiento
         y_pred_train = modelo.predict(X_train)
         accuracy_train = accuracy_score(y_train, y_pred_train)
         
-        logger.info(f"[MODEL] XGBoost entrenado con {len(X_train)} muestras")
+        logger.info(f"[MODEL] ✅ XGBoost entrenado con {len(X_train)} muestras")
         logger.info(f"[MODEL] Accuracy en entrenamiento: {accuracy_train:.4f}")
+        
+        # Verificar y loggear los hiperparámetros que realmente se usaron
+        logger.info("[MODEL] 📋 Hiperparámetros realmente utilizados en el entrenamiento:")
+        params_usados = modelo.get_params()
+        params_clave = ['n_estimators', 'max_depth', 'learning_rate', 'subsample', 
+                        'colsample_bytree', 'min_child_weight', 'gamma', 'reg_alpha', 'reg_lambda']
+        for param in params_clave:
+            if param in params_usados:
+                logger.info(f"[MODEL]    - {param}: {params_usados[param]}")
         
         return modelo
         
@@ -309,6 +333,10 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         
         # Usar parámetros optimizados si están disponibles, sino usar valores por defecto
         if params_optimizados is not None:
+            logger.info("[MODEL] ✅ Usando hiperparámetros OPTIMIZADOS:")
+            for param, value in params_optimizados.items():
+                logger.info(f"[MODEL]    - {param}: {value}")
+            
             modelo = RandomForestClassifier(
                 n_estimators=params_optimizados.get('n_estimators', 100),
                 max_depth=params_optimizados.get('max_depth', 8),
@@ -320,6 +348,16 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             )
         else:
             # Parámetros por defecto originales
+            logger.warning("[MODEL] ⚠️ Usando hiperparámetros POR DEFECTO:")
+            default_params = {
+                'n_estimators': 100,
+                'max_depth': 8,
+                'min_samples_split': 10,
+                'min_samples_leaf': 5
+            }
+            for param, value in default_params.items():
+                logger.info(f"[MODEL]    - {param}: {value}")
+            
             modelo = RandomForestClassifier(
                 n_estimators=100,
                 max_depth=8,
@@ -330,14 +368,23 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
                 class_weight='balanced'
             )
         
+        logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo...")
         modelo.fit(X_train, y_train)
         
         # Calcular accuracy en el conjunto de entrenamiento
         y_pred_train = modelo.predict(X_train)
         accuracy_train = accuracy_score(y_train, y_pred_train)
         
-        logger.info(f"[MODEL] Modelo entrenado con {len(X_train)} muestras")
+        logger.info(f"[MODEL] ✅ Modelo RandomForest entrenado con {len(X_train)} muestras")
         logger.info(f"[MODEL] Accuracy en entrenamiento: {accuracy_train:.4f}")
+        
+        # Verificar y loggear los hiperparámetros que realmente se usaron
+        logger.info("[MODEL] 📋 Hiperparámetros realmente utilizados en el entrenamiento:")
+        params_usados = modelo.get_params()
+        params_clave = ['n_estimators', 'max_depth', 'min_samples_split', 'min_samples_leaf', 'max_features']
+        for param in params_clave:
+            if param in params_usados:
+                logger.info(f"[MODEL]    - {param}: {params_usados[param]}")
         
         return modelo
         
