@@ -76,16 +76,18 @@ def ejecutar_paso_3(
             logger.critical("[CRITICAL] La optimización con Optuna falló o devolvió None.")
             logger.critical("[CRITICAL] Revisar logs de Optuna en hyperparameter_optimizer.py para detalles.")
             logger.warning("[WARNING] Continuando el pipeline con hiperparámetros por defecto.")
-        else:
-            logger.info("[OPTIM] ✅ Parámetros optimizados encontrados por Optuna:")
-            for param, value in best_params.items():
-                logger.info(f"[OPTIM]    - {param}: {value}")
+            return None
+
+        logger.info("[OPTIM] ✅ Parámetros optimizados encontrados por Optuna:")
+        for param, value in best_params.items():
+            logger.info(f"[OPTIM]    - {param}: {value}")
+
+        return best_params
 
     except Exception as e:
         logger.error(f"[ERROR] Ocurrió un error inesperado durante la optimización con Optuna: {e}")
         logger.error("[ERROR] Traceback completo de la optimización:", exc_info=True)
         logger.warning("[WARNING] La optimización falló. Se continuará con los hiperparámetros por defecto.")
-        best_params = None
 
-    return best_params
+    return None
 
