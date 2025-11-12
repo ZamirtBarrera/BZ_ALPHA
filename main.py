@@ -13,6 +13,7 @@ import pandas as pd
 import argparse
 import importlib
 import sys
+import traceback
 
 # Importar sistema de logging
 from src.core.logger_config import setup_logging
@@ -95,6 +96,7 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
         asset_name: Nombre del activo a analizar
         strategy_name: Nombre de la estrategia a utilizar
     """
+    global traceback
     logger.info("*** BZ ALPHA - SISTEMA DE TRADING ALGORÍTMICO ***")
     logger.info("=" * 60)
     
@@ -154,12 +156,17 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
         # Inicializar best_params con None (será poblado por la optimización)
         best_params = None
         
+        # Importar optimizador multi-objetivo de Optuna
+        logger.info("[OPTIM] Importando módulo de optimización con Optuna...")
         try:
-            # Importar optimizador multi-objetivo de Optuna
-            logger.info("[OPTIM] Importando módulo de optimización con Optuna...")
             from src.strategies.btc_swing_v1 import hyperparameter_optimizer
             logger.info("[OPTIM] ✅ Módulo importado correctamente")
-            
+        except ImportError as e:
+            logger.error(f"\n[ERROR] ❌ Error importando módulo de optimización: {str(e)}")
+            logger.error("[ERROR] Verifique que el archivo hyperparameter_optimizer.py existe y es válido")
+            logger.warning("[WARNING] Continuando con hiperparámetros por defecto (sin optimización)")
+            best_params = None
+        else:
             # Crear subconjunto de datos para optimización (primeros 3 años)
             fecha_inicio_optim = datos_completos.index[0]
             fecha_fin_optim = fecha_inicio_optim + pd.DateOffset(years=3)
@@ -182,46 +189,47 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
             logger.info("[OPTIM] Búsqueda EXHAUSTIVA con 100 trials configurada")
             logger.info("[OPTIM] Esto puede tomar varios minutos. Por favor, espere...")
             
-            # n_trials=100: Búsqueda exhaustiva para máximo rendimiento
-            best_params = hyperparameter_optimizer.optimize_hyperparameters(
-                datos=datos_optimizacion,
-                features=asset_config.FEATURES,
-                target=asset_config.TARGET,
-                n_trials=100  # Búsqueda exhaustiva (Lead ML Engineer configuración)
-            )
-            
-            logger.info("\n[SUCCESS] ✅ Optimización multi-objetivo completada exitosamente")
-            logger.info(f"[INFO] Modelo optimizado con {len(asset_config.FEATURES)} características")
-            logger.info("[INFO] Hiperparámetros equilibrados (riesgo-retorno) a usar en Walk-Forward Analysis:")
-            for param, value in best_params.items():
-                logger.info(f"       * {param}: {value}")
-        
-        except ImportError as e:
-            logger.error(f"\n[ERROR] ❌ Error importando módulo de optimización: {str(e)}")
-            logger.error("[ERROR] Verifique que el archivo hyperparameter_optimizer.py existe y es válido")
-            logger.warning("[WARNING] Continuando con hiperparámetros por defecto (sin optimización)")
-            best_params = None
-        
-        except Exception as e:
-            logger.error(f"\n[ERROR] ❌ Error durante la optimización con Optuna: {str(e)}")
-            logger.error(f"[ERROR] Tipo de error: {type(e).__name__}")
-            import traceback
-            logger.error("[ERROR] Traceback:")
-            logger.error(traceback.format_exc())
-            logger.warning("[WARNING] Continuando con hiperparámetros por defecto (sin optimización)")
-            best_params = None
+            try:
+                # PASO 2.5: OPTIMIZACIÓN MULTI-OBJETIVO CON OPTUNA (v3.5)
+                logger.info("\n" + "=" * 60)
+                logger.info("[STEP 2.5] OPTIMIZACIÓN MULTI-OBJETIVO CON OPTUNA (v3.5)")
+                logger.info("=" * 60)
+
+                best_params = hyperparameter_optimizer.optimize_hyperparameters(
+                    datos=datos_optimizacion,
+                    features=asset_config.FEATURES,
+                    target=asset_config.TARGET,
+                    n_trials=100
+                )
+
+                # --- Verificación Crítica Post-Optuna ---
+                if best_params is None:
+                    logger.critical("[CRITICAL] La optimización con Optuna falló o devolvió None.")
+                    logger.critical("[CRITICAL] Revisar logs de Optuna en hyperparameter_optimizer.py para detalles.")
+                    logger.warning("[WARNING] Continuando el pipeline con hiperparámetros por defecto.")
+                    print("\n--- DEBUG OPTUNA FALLÓ ---")
+                    print("best_params es: None")
+                    print("--- FIN DEBUG ---\n")
+                else:
+                    logger.info("[OPTIM] ✅ Parámetros optimizados encontrados por Optuna:")
+                    print("\n--- DEBUG OPTUNA RESULTADO ---")
+                    for param, value in best_params.items():
+                        logger.info(f"[OPTIM]    - {param}: {value}")
+                        print(f"DEBUG Optuna: {param}: {value}")
+                    print("--- FIN DEBUG ---\n")
+
+            except Exception as e:
+                logger.error(f"[ERROR] Ocurrió un error inesperado durante la optimización con Optuna: {e}")
+                logger.error("[ERROR] Traceback completo de la optimización:")
+                traceback.print_exc()
+                logger.warning("[WARNING] La optimización falló. Se continuará con los hiperparámetros por defecto.")
+                best_params = None # Aseguramos que sea None si el bloque entero falla
         
         # Información sobre hiperparámetros a usar
         if best_params is not None:
-            logger.info("\n[INFO] ℹ️ Se usarán hiperparámetros OPTIMIZADOS por Optuna")
+            logger.info("\n[INFO] ℹ️ Se usarán hiperparámetros OPTIMIZADOS por Optuna para el entrenamiento final.")
         else:
-            logger.warning("\n[WARNING] ⚠️ Se usarán hiperparámetros POR DEFECTO (optimización omitida o falló)")
-            logger.info("[INFO] Hiperparámetros por defecto:")
-            logger.info("       * n_estimators: 100")
-            logger.info("       * max_depth: 5")
-            logger.info("       * learning_rate: 0.1")
-            logger.info("       * subsample: 0.8")
-            logger.info("       * colsample_bytree: 0.8")
+            logger.warning("\n[WARNING] ⚠️ Se usarán hiperparámetros POR DEFECTO para el entrenamiento final (optimización omitida o falló).")
         
         # ====================================================================
         # PASO 3: WALK-FORWARD ANALYSIS CON HIPERPARÁMETROS
@@ -438,13 +446,18 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
         
         # Importar también entrenar_modelo_xgboost si es necesario
         if asset_config.MODELO_A_USAR == 'XGBoost':
+            print(f"\n--- DEBUG ANTES DE ENTRENAR ---")
+            print(f"La variable 'best_params' que se pasará a entrenar_modelo_xgboost es:")
+            print(best_params)
+            print("--- FIN DEBUG ---\n")
+            
             modelo_final = model_trainer.entrenar_modelo_xgboost(
-                datos_completos,
-                fecha_inicio_final.strftime('%Y-%m-%d'),
-                fecha_fin_final.strftime('%Y-%m-%d'),
-                best_params,
-                asset_config.FEATURES,
-                asset_config.TARGET
+                datos=datos_completos,
+                fecha_inicio_train=fecha_inicio_final.strftime('%Y-%m-%d'),
+                fecha_fin_train=fecha_fin_final.strftime('%Y-%m-%d'),
+                params_optimizados=best_params,
+                features=asset_config.FEATURES,
+                target=asset_config.TARGET
             )
         else:  # RandomForest
             modelo_final = model_trainer.entrenar_modelo_ventana(
@@ -461,6 +474,24 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
         else:
             logger.info("[MODEL] ✅ Modelo final entrenado exitosamente")
             
+            # Extraer hiperparámetros realmente utilizados del modelo entrenado
+            # CRÍTICO: Guardar los hiperparámetros que REALMENTE se usaron, no solo best_params
+            hiperparametros_usados = modelo_final.get_params()
+            
+            # Seleccionar los parámetros clave según el tipo de modelo
+            if asset_config.MODELO_A_USAR == 'XGBoost':
+                params_clave = ['n_estimators', 'max_depth', 'learning_rate', 'subsample', 
+                               'colsample_bytree', 'min_child_weight', 'gamma', 'reg_alpha', 'reg_lambda']
+            else:  # RandomForest
+                params_clave = ['n_estimators', 'max_depth', 'min_samples_split', 'min_samples_leaf', 'max_features']
+            
+            hiperparametros_finales = {param: hiperparametros_usados.get(param) 
+                                      for param in params_clave if param in hiperparametros_usados}
+            
+            logger.info("[METADATA] Hiperparámetros guardados en el modelo:")
+            for param, value in hiperparametros_finales.items():
+                logger.info(f"[METADATA]    - {param}: {value}")
+            
             # Preparar metadata para guardar con el modelo
             from datetime import datetime
             metadata = {
@@ -472,7 +503,8 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
                 'periodo_inicio': fecha_inicio_final.strftime('%Y-%m-%d'),
                 'periodo_fin': fecha_fin_final.strftime('%Y-%m-%d'),
                 'num_registros': len(datos_completos),
-                'hiperparametros': best_params,
+                'hiperparametros': hiperparametros_finales,  # Usar hiperparámetros REALES del modelo
+                'best_params_optuna': best_params,  # Guardar también los de Optuna para referencia
                 'mejor_rendimiento': float(mejor_rendimiento['Rendimiento_Total']),
                 'mejor_sharpe': float(mejor_sharpe['Sharpe_Ratio']),
                 'tsl_optimo': mejor_compuesto['TSL'],
@@ -548,7 +580,6 @@ def ejecutar_pipeline_backtest(asset_name: str = 'btc_usd', strategy_name: str =
     except Exception as e:
         logger.critical(f"\n[CRITICAL] ERROR CRÍTICO EN EL PIPELINE: {str(e)}")
         logger.debug(f"[DEBUG] Tipo de error: {type(e).__name__}")
-        import traceback
         logger.debug("[DEBUG] Traceback completo:")
         logger.error(traceback.format_exc())
         
@@ -569,6 +600,7 @@ def ejecutar_bot_en_vivo(asset_name: str = 'btc_usd', strategy_name: str = 'btc_
         asset_name: Nombre del activo a operar
         strategy_name: Nombre de la estrategia a utilizar
     """
+    global traceback
     logger.info("=" * 80)
     logger.info("*** BZ ALPHA v1.2 - MODO TRADING EN VIVO (PAPER) ***")
     logger.info("=" * 80)
@@ -1049,7 +1081,6 @@ def ejecutar_bot_en_vivo(asset_name: str = 'btc_usd', strategy_name: str = 'btc_
         
     except Exception as e:
         logger.critical(f"\n[CRITICAL] ERROR CRÍTICO EN BOT EN VIVO: {str(e)}")
-        import traceback
         logger.error(traceback.format_exc())
         
         # Notificar error
