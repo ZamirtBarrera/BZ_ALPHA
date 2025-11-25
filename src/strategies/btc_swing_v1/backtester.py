@@ -119,6 +119,40 @@ def mostrar_reporte_backtesting(metricas_bz: dict, metricas_bh: dict) -> None:
             logger.info(f"   ✅ BZ Alpha supera Buy & Hold por {diferencia:.2f}pp")
         else:
             logger.info(f"   ⚠️ Buy & Hold supera BZ Alpha por {abs(diferencia):.2f}pp")
+        
+        # ====================================================================
+        # 💵 REPORTE FINANCIERO (Capital Inicial: $10,000)
+        # ====================================================================
+        logger.info("\n" + "=" * 70)
+        logger.info("💵 REPORTE FINANCIERO (Capital Inicial: $10,000)")
+        logger.info("=" * 70)
+        
+        # Calcular capital final para ambas estrategias
+        capital_final_bz = CAPITAL_INICIAL * (1 + metricas_bz['rendimiento_total'] / 100)
+        capital_final_bh = CAPITAL_INICIAL * (1 + metricas_bh['rendimiento_total'] / 100)
+        
+        # Calcular ganancia/pérdida neta
+        ganancia_neta_bz = capital_final_bz - CAPITAL_INICIAL
+        ganancia_neta_bh = capital_final_bh - CAPITAL_INICIAL
+        
+        # Calcular diferencia monetaria
+        diferencia_monetaria = capital_final_bz - capital_final_bh
+        
+        logger.info("\n💰 CAPITAL FINAL:")
+        logger.info(f"   BZ Alpha Strategy: ${capital_final_bz:,.2f}")
+        logger.info(f"   Buy & Hold:        ${capital_final_bh:,.2f}")
+        
+        logger.info("\n💵 GANANCIA/PÉRDIDA NETA:")
+        logger.info(f"   BZ Alpha Strategy: ${ganancia_neta_bz:+,.2f}")
+        logger.info(f"   Buy & Hold:        ${ganancia_neta_bh:+,.2f}")
+        
+        logger.info("\n📊 DIFERENCIA MONETARIA:")
+        if diferencia_monetaria > 0:
+            logger.info(f"   ✅ BZ Alpha generó ${diferencia_monetaria:,.2f} más que Buy & Hold")
+        elif diferencia_monetaria < 0:
+            logger.info(f"   ⚠️ Buy & Hold generó ${abs(diferencia_monetaria):,.2f} más que BZ Alpha")
+        else:
+            logger.info(f"   ⚖️ Ambas estrategias generaron el mismo capital final")
             
         logger.info("=" * 70)
         
