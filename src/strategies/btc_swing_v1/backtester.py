@@ -507,82 +507,102 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                     logger.debug(f"⚪ [MANTENER POSICIÓN] Todas las condiciones de salida son False. Manteniendo posición.")
 
             # ====================================================================
-            # GUARDIÁN DE RIESGO v3.0: CÁLCULO DE TAMAÑO DE POSICIÓN DINÁMICO
+            # LÓGICA DE ENTRADA: Señal de Compra (con Filtro de Domingo)
             # ====================================================================
-            if not en_posicion and signal == 1:
-                logger.debug(f"🟢 [INTENTO DE COMPRA] en_posicion={en_posicion}, señal={signal}")
-                logger.debug(f"[EVALUANDO COMPRA] Efectivo disponible: ${efectivo:.2f}")
+            if signal == 1 and not en_posicion:
+                # ====================================================================
+                # FILTRO DE DOMINGO: Prohibir compras los domingos (dia_semana == 6)
+                # ====================================================================
+                dia_semana = fecha.weekday()  # 0=Lunes, 1=Martes, ..., 6=Domingo
                 
-                # Calcular risk_factor basado en ATR (si está disponible)
-                if usar_riesgo_dinamico:
-                    # Obtener ATR actual
-                    atr_actual = row['ATR_14']
-                    
-                    # Calcular cuantiles usando SOLO datos históricos hasta esta fecha
-                    # (Evitar lookahead bias: solo usar datos pasados)
-                    datos_historicos = backtest_df.iloc[:idx + 1]  # Todos los datos hasta hoy (inclusive)
-                    
-                    logger.debug(f"[RIESGO DINÁMICO] ATR actual: {atr_actual:.2f} | Datos históricos disponibles: {len(datos_historicos)}")
-                    
-                    # Necesitamos al menos 252 días (1 año) para calcular cuantiles robustos
-                    if len(datos_historicos) >= 252:
-                        # Usar el último año de datos históricos
-                        ventana_historica = datos_historicos.tail(252)
-                        atr_cuantil_25 = ventana_historica['ATR_14'].quantile(0.25)
-                        atr_cuantil_75 = ventana_historica['ATR_14'].quantile(0.75)
-                    else:
-                        # Si no hay suficientes datos, usar todos los disponibles
-                        atr_cuantil_25 = datos_historicos['ATR_14'].quantile(0.25)
-                        atr_cuantil_75 = datos_historicos['ATR_14'].quantile(0.75)
-                    
-                    logger.debug(f"[RIESGO DINÁMICO] Cuantil 25: {atr_cuantil_25:.2f} | Cuantil 75: {atr_cuantil_75:.2f}")
-                    
-                    # Determinar el factor de riesgo según régimen de volatilidad
-                    if atr_actual > atr_cuantil_75:
-                        # ALTA VOLATILIDAD: Reducir exposición
-                        risk_factor = 0.05
-                        nivel_volatilidad = "ALTA"
-                    elif atr_actual < atr_cuantil_25:
-                        # BAJA VOLATILIDAD: Aumentar exposición
-                        risk_factor = 0.12
-                        nivel_volatilidad = "BAJA"
-                    else:
-                        # VOLATILIDAD NORMAL: Exposición estándar
-                        risk_factor = 0.10
-                        nivel_volatilidad = "NORMAL"
-                    
-                    logger.debug(f"[RIESGO DINÁMICO] Régimen: {nivel_volatilidad} → Risk Factor: {risk_factor:.0%}")
-                    
-                    risk_factors_usados.append(risk_factor)
-                    volatilidades_detectadas.append(nivel_volatilidad)
+                if dia_semana == 6:
+                    # Es domingo: ignorar señal de compra
+                    logger.debug(f"[FILTER] 🚫 Señal de compra ignorada por ser Domingo ({fecha.date()})")
+                    # NO usar 'continue' para permitir que el código actualice equity_curve más abajo
+                    # Simplemente NO entramos en el bloque de compra
                 else:
-                    # Sin riesgo dinámico: usar tamaño fijo del 10%
-                    risk_factor = 0.10
-                    nivel_volatilidad = "FIJO"
-                    logger.debug(f"[RIESGO FIJO] Risk Factor: {risk_factor:.0%}")
-                
-                # COMPRAR: Invertir el porcentaje determinado del efectivo disponible
-                efectivo_antes = efectivo
-                monto_a_invertir = efectivo * risk_factor
-                efectivo_post_comision = monto_a_invertir * (1 - asset_config.COSTOS_TRANSACCION)
-                cantidad_activo = efectivo_post_comision / precio_actual
-                efectivo = efectivo - monto_a_invertir  # Reducir efectivo disponible
-                
-                precio_entrada = precio_actual
-                precio_maximo_trade = precio_actual
-                num_operaciones += 1
-                
-                # Registrar fecha de entrada para el trade
-                fecha_entrada = fecha
-                
-                logger.debug(f"✅ [COMPRA EJECUTADA] Operación #{num_operaciones}")
-                logger.debug(f"   → Fecha entrada: {fecha_entrada.date()}")
-                logger.debug(f"   → Volatilidad: {nivel_volatilidad} | Risk Factor: {risk_factor:.0%}")
-                logger.debug(f"   → Monto invertido: ${monto_a_invertir:.2f} ({risk_factor:.0%} de ${efectivo_antes:.2f})")
-                logger.debug(f"   → Comisión: ${monto_a_invertir * asset_config.COSTOS_TRANSACCION:.2f}")
-                logger.debug(f"   → Cantidad comprada: {cantidad_activo:.8f} unidades a ${precio_actual:.2f}")
-                logger.debug(f"   → Precio entrada: ${precio_entrada:.2f}")
-                logger.debug(f"[ESTADO POST-COMPRA] Efectivo=${efectivo:.2f}, Cantidad Activo={cantidad_activo:.8f}, Capital Total=${efectivo + (cantidad_activo * precio_actual):.2f}")
+                    # No es domingo: proceder con la lógica de compra completa
+                    # ====================================================================
+                    # 1. CÁLCULO DE RIESGO (Dinámico o Fijo)
+                    # ====================================================================
+                    logger.debug(f"🟢 [INTENTO DE COMPRA] en_posicion={en_posicion}, señal={signal}")
+                    logger.debug(f"[EVALUANDO COMPRA] Efectivo disponible: ${efectivo:.2f}")
+                    
+                    # Calcular risk_factor basado en ATR (si está disponible)
+                    if usar_riesgo_dinamico:
+                        # Obtener ATR actual
+                        atr_actual = row['ATR_14']
+                        
+                        # Calcular cuantiles usando SOLO datos históricos hasta esta fecha
+                        # (Evitar lookahead bias: solo usar datos pasados)
+                        datos_historicos = backtest_df.iloc[:idx + 1]  # Todos los datos hasta hoy (inclusive)
+                        
+                        logger.debug(f"[RIESGO DINÁMICO] ATR actual: {atr_actual:.2f} | Datos históricos disponibles: {len(datos_historicos)}")
+                        
+                        # Necesitamos al menos 252 días (1 año) para calcular cuantiles robustos
+                        if len(datos_historicos) >= 252:
+                            # Usar el último año de datos históricos
+                            ventana_historica = datos_historicos.tail(252)
+                            atr_cuantil_25 = ventana_historica['ATR_14'].quantile(0.25)
+                            atr_cuantil_75 = ventana_historica['ATR_14'].quantile(0.75)
+                        else:
+                            # Si no hay suficientes datos, usar todos los disponibles
+                            atr_cuantil_25 = datos_historicos['ATR_14'].quantile(0.25)
+                            atr_cuantil_75 = datos_historicos['ATR_14'].quantile(0.75)
+                        
+                        logger.debug(f"[RIESGO DINÁMICO] Cuantil 25: {atr_cuantil_25:.2f} | Cuantil 75: {atr_cuantil_75:.2f}")
+                        
+                        # Determinar el factor de riesgo según régimen de volatilidad
+                        if atr_actual > atr_cuantil_75:
+                            # ALTA VOLATILIDAD: Reducir exposición
+                            risk_factor = 0.05
+                            nivel_volatilidad = "ALTA"
+                        elif atr_actual < atr_cuantil_25:
+                            # BAJA VOLATILIDAD: Aumentar exposición
+                            risk_factor = 0.12
+                            nivel_volatilidad = "BAJA"
+                        else:
+                            # VOLATILIDAD NORMAL: Exposición estándar
+                            risk_factor = 0.10
+                            nivel_volatilidad = "NORMAL"
+                        
+                        logger.debug(f"[RIESGO DINÁMICO] Régimen: {nivel_volatilidad} → Risk Factor: {risk_factor:.0%}")
+                        
+                        risk_factors_usados.append(risk_factor)
+                        volatilidades_detectadas.append(nivel_volatilidad)
+                    else:
+                        # Sin riesgo dinámico: usar tamaño fijo del 10%
+                        risk_factor = 0.10
+                        nivel_volatilidad = "FIJO"
+                        logger.debug(f"[RIESGO FIJO] Risk Factor: {risk_factor:.0%}")
+                    
+                    # ====================================================================
+                    # 2. EJECUCIÓN DE LA ORDEN DE COMPRA
+                    # ====================================================================
+                    efectivo_antes = efectivo
+                    monto_a_invertir = efectivo * risk_factor
+                    efectivo_post_comision = monto_a_invertir * (1 - asset_config.COSTOS_TRANSACCION)
+                    cantidad_activo = efectivo_post_comision / precio_actual
+                    efectivo = efectivo - monto_a_invertir  # Reducir efectivo disponible
+                    
+                    # ====================================================================
+                    # 3. ACTUALIZACIÓN DE VARIABLES DE ESTADO
+                    # ====================================================================
+                    precio_entrada = precio_actual
+                    precio_maximo_trade = precio_actual
+                    num_operaciones += 1
+                    
+                    # Registrar fecha de entrada para el trade
+                    fecha_entrada = fecha
+                    
+                    logger.debug(f"✅ [COMPRA EJECUTADA] Operación #{num_operaciones}")
+                    logger.debug(f"   → Fecha entrada: {fecha_entrada.date()}")
+                    logger.debug(f"   → Volatilidad: {nivel_volatilidad} | Risk Factor: {risk_factor:.0%}")
+                    logger.debug(f"   → Monto invertido: ${monto_a_invertir:.2f} ({risk_factor:.0%} de ${efectivo_antes:.2f})")
+                    logger.debug(f"   → Comisión: ${monto_a_invertir * asset_config.COSTOS_TRANSACCION:.2f}")
+                    logger.debug(f"   → Cantidad comprada: {cantidad_activo:.8f} unidades a ${precio_actual:.2f}")
+                    logger.debug(f"   → Precio entrada: ${precio_entrada:.2f}")
+                    logger.debug(f"[ESTADO POST-COMPRA] Efectivo=${efectivo:.2f}, Cantidad Activo={cantidad_activo:.8f}, Capital Total=${efectivo + (cantidad_activo * precio_actual):.2f}")
             else:
                 # No se cumplieron las condiciones de compra
                 if signal == 0:
