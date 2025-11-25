@@ -19,6 +19,8 @@ import optuna
 from typing import Dict, List
 import xgboost as xgb
 from sklearn.model_selection import TimeSeriesSplit
+import traceback
+import sys
 
 from src.core.logger_config import get_logger
 
@@ -153,6 +155,17 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
     Returns:
         Diccionario con los mejores hiperparámetros encontrados
     """
+    # DEBUG: Verificar datos de entrada
+    print("\n" + "=" * 80)
+    print("[DEBUG] VERIFICACIÓN DE DATOS DE ENTRADA EN optimize_hyperparameters")
+    print("=" * 80)
+    print(f"[DEBUG] Tamaño del DataFrame 'datos': {len(datos)} filas")
+    print(f"[DEBUG] Columnas disponibles en 'datos': {list(datos.columns)}")
+    print(f"[DEBUG] Features solicitadas: {features}")
+    print(f"[DEBUG] Target solicitado: {target}")
+    print(f"[DEBUG] Número de trials: {n_trials}")
+    print("=" * 80 + "\n")
+    
     try:
         logger.info("\n" + "=" * 80)
         logger.info("🔬 OPTIMIZACIÓN MULTI-OBJETIVO DE HIPERPARÁMETROS CON OPTUNA")
@@ -307,21 +320,30 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
         return best_params
         
     except Exception as e:
-        logger.error(f"[ERROR] Error en optimización de hiperparámetros: {str(e)}")
-        import traceback
-        logger.error(traceback.format_exc())
+        # EXPONER ERROR CRÍTICO EN CONSOLA
+        print("\n" + "!" * 80)
+        print("!" * 80)
+        print("!!!CRITICAL ERROR IN OPTUNA!!!")
+        print("!" * 80)
+        print("!" * 80)
+        print(f"\n[CRITICAL ERROR] Tipo de excepción: {type(e).__name__}")
+        print(f"[CRITICAL ERROR] Mensaje: {str(e)}")
+        print("\n[CRITICAL ERROR] Traceback completo:")
+        print("-" * 80)
+        print(traceback.format_exc())
+        print("-" * 80)
+        print("\n[CRITICAL ERROR] El pipeline se detendrá o usará None en lugar de ocultar el error.")
+        print("=" * 80 + "\n")
         
-        # Devolver parámetros por defecto en caso de error
-        logger.warning("[WARNING] Usando hiperparámetros por defecto debido al error")
-        return {
-            'n_estimators': 100,
-            'max_depth': 5,
-            'learning_rate': 0.1,
-            'subsample': 0.8,
-            'colsample_bytree': 0.8,
-            'min_child_weight': 1,
-            'gamma': 0.0,
-            'reg_alpha': 0.0,
-            'reg_lambda': 1.0
-        }
+        # También registrar en logger
+        logger.error(f"[ERROR] Error en optimización de hiperparámetros: {str(e)}")
+        logger.error(traceback.format_exc())
+        logger.critical("[CRITICAL] La optimización falló. Retornando None para que el pipeline detecte el fallo.")
+        
+        # NO devolver parámetros por defecto - exponer el error
+        # Opción 1: Retornar None explícitamente
+        return None
+        
+        # Opción 2 (comentada): Lanzar la excepción para detener el pipeline
+        # raise e
 
