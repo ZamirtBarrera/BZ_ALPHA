@@ -339,7 +339,8 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
         
 
 def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series, ticker: str, 
-                         tsl_valor: Optional[float] = None, asset_config = None) -> Tuple[float, float, dict]:
+                         tsl_valor: Optional[float] = None, asset_config = None,
+                         params_optimizados: Optional[Dict] = None) -> Tuple[float, float, dict]:
     """
     Ejecuta backtesting con las predicciones out-of-sample y Trailing Stop Loss dinámico.
     
@@ -347,6 +348,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
     - Predicción = 1: Entrar en posición LARGA
     - Predicción = 0: Salir de posición (si está en una)
     - TSL: Proteger ganancias con stop dinámico configurable
+    - Filtro ADX: Solo operar cuando la fuerza de tendencia es suficiente
     
     Args:
         datos_completos: DataFrame con datos completos
@@ -354,6 +356,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
         ticker: Símbolo del activo
         tsl_valor: Valor opcional del Trailing Stop Loss (si no se pasa, usa el de config)
         asset_config: Módulo de configuración del activo (requerido)
+        params_optimizados: Diccionario con hiperparámetros optimizados (incluye adx_threshold)
     
     Returns:
         Tupla con (rendimiento_bz_alpha, rendimiento_buy_hold, metricas_bz)
@@ -393,8 +396,15 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
         if 'ADX_14' not in backtest_df.columns:
             logger.warning("[BACKTEST] ⚠️ ADX_14 no encontrado. El filtro de fuerza de tendencia no se aplicará.")
             usar_filtro_adx = False
+            adx_threshold = 20  # Valor por defecto (no se usará si el filtro está desactivado)
         else:
-            logger.info("[BACKTEST] 📊 Filtro de Fuerza de Tendencia (ADX) activado - Umbral: 25")
+            # Obtener umbral ADX de params_optimizados o usar valor por defecto conservador
+            if params_optimizados and 'adx_threshold' in params_optimizados:
+                adx_threshold = params_optimizados['adx_threshold']
+                logger.info(f"[BACKTEST] 📊 Filtro de Fuerza de Tendencia (ADX) activado - Umbral dinámico: {adx_threshold}")
+            else:
+                adx_threshold = 20  # Valor conservador por defecto si no hay params optimizados
+                logger.info(f"[BACKTEST] 📊 Filtro de Fuerza de Tendencia (ADX) activado - Umbral por defecto: {adx_threshold}")
             usar_filtro_adx = True
         
         # Análisis preliminar de señales
@@ -531,7 +541,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                 else:
                     # No es domingo: verificar siguiente filtro
                     # ====================================================================
-                    # FILTRO DE ADX: Solo operar con tendencia fuerte (ADX >= 25)
+                    # FILTRO DE ADX: Solo operar con tendencia fuerte (ADX >= umbral dinámico)
                     # ====================================================================
                     adx_filtrado = False
                     
@@ -544,13 +554,13 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                                 # Si no hay valor de ADX, asumir tendencia válida (no filtrar)
                                 logger.debug(f"[FILTER] ADX no disponible en esta fecha. Asumiendo tendencia válida.")
                                 adx_filtrado = False
-                            elif adx_valor < 25:
+                            elif adx_valor < adx_threshold:
                                 # Tendencia débil: filtrar la operación
-                                logger.debug(f"[FILTER] 📉 Señal de compra ignorada por tendencia débil (ADX={adx_valor:.2f})")
+                                logger.debug(f"[FILTER] 📉 Señal de compra ignorada por tendencia débil (ADX={adx_valor:.2f} < {adx_threshold})")
                                 adx_filtrado = True
                             else:
-                                # Tendencia fuerte: ADX >= 25, continuar con la compra
-                                logger.debug(f"[FILTER] ✅ Tendencia fuerte confirmada (ADX={adx_valor:.2f} >= 25)")
+                                # Tendencia fuerte: ADX >= umbral, continuar con la compra
+                                logger.debug(f"[FILTER] ✅ Tendencia fuerte confirmada (ADX={adx_valor:.2f} >= {adx_threshold})")
                                 adx_filtrado = False
                         except Exception as e:
                             # Manejo de errores: si algo falla, asumir tendencia válida

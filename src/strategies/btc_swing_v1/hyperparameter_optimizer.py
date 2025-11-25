@@ -60,6 +60,10 @@ def objective(trial: optuna.Trial, datos: pd.DataFrame, features: List[str], tar
             'gamma': trial.suggest_float('gamma', 0.0, 0.5),
             'reg_alpha': trial.suggest_float('reg_alpha', 0.0, 1.0),
             'reg_lambda': trial.suggest_float('reg_lambda', 0.0, 1.0),
+            # ====================================================================
+            # HIPERPARÁMETRO DE FILTRO ADX: Umbral de fuerza de tendencia
+            # ====================================================================
+            'adx_threshold': trial.suggest_int('adx_threshold', 10, 40, step=5),
         }
         
         # ====================================================================
@@ -107,7 +111,42 @@ def objective(trial: optuna.Trial, datos: pd.DataFrame, features: List[str], tar
             señales = pd.Series(predicciones, index=y_val.index)
             señales_shifted = señales.shift(1).fillna(0).values
             
-            retornos_estrategia = señales_shifted * retornos_mercado
+            # ====================================================================
+            # FILTRO ADX: Aplicar filtro de fuerza de tendencia antes de operar
+            # ====================================================================
+            adx_threshold = params['adx_threshold']
+            
+            # Verificar si ADX_14 está disponible en los datos
+            if 'ADX_14' in datos.columns:
+                # Obtener valores de ADX para el período de validación
+                adx_values = datos.loc[y_val.index, 'ADX_14'].values
+                # Shift ADX también para evitar look-ahead bias
+                adx_series = pd.Series(adx_values, index=y_val.index)
+                adx_shifted = adx_series.shift(1).values
+                
+                # Aplicar filtro: si ADX < umbral, la señal debe ser 0 (no operar)
+                # Solo mantener señales de compra (1) si ADX >= umbral
+                señales_filtradas = []
+                for i, señal in enumerate(señales_shifted):
+                    if señal == 1:  # Señal de compra
+                        adx_val = adx_shifted[i]
+                        # Si ADX es NaN o no está disponible, asumir tendencia válida (no filtrar)
+                        if pd.isna(adx_val) or adx_val == 0:
+                            señales_filtradas.append(1)  # Mantener señal si ADX no disponible
+                        elif adx_val >= adx_threshold:
+                            señales_filtradas.append(1)  # Mantener señal de compra: tendencia fuerte
+                        else:
+                            señales_filtradas.append(0)  # Filtrar: tendencia débil (ADX < umbral)
+                    else:
+                        señales_filtradas.append(señal)  # Mantener señal 0
+                
+                señales_filtradas = np.array(señales_filtradas)
+                retornos_estrategia = señales_filtradas * retornos_mercado
+            else:
+                # Si ADX no está disponible, usar señales sin filtrar (pero loguear warning)
+                logger.warning(f"[OPTUNA] ADX_14 no encontrado en datos. Usando señales sin filtrar para trial {trial.number}.")
+                retornos_estrategia = señales_shifted * retornos_mercado
+            
             retornos_totales.extend(retornos_estrategia)
         
         # ====================================================================
