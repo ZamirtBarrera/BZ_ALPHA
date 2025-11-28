@@ -374,7 +374,7 @@ class AlpacaConnection:
             logger.debug(traceback.format_exc())
             return False
     
-    def obtener_barras_historicas(self, ticker: str, dias: int = 30) -> Optional[list]:
+    def obtener_barras_historicas(self, ticker: str, dias: int = 30):
         """
         Obtiene datos históricos de precios (barras OHLCV).
         
@@ -385,7 +385,7 @@ class AlpacaConnection:
             dias: Número de días de historia a obtener
         
         Returns:
-            DataFrame con barras históricas, o None si hay error
+            DataFrame con barras históricas (puede tener MultiIndex), o None si hay error
         """
         try:
             if not self.esta_conectado():
