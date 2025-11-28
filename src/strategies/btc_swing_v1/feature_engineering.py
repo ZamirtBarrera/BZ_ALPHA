@@ -148,8 +148,11 @@ def crear_caracteristicas(datos: pd.DataFrame, target_column: str = 'Target') ->
         df.drop(columns=['SMA_200'], inplace=True)
         
         # ====================================================================
-        # INDICADORES DE VOLUMEN AVANZADOS
+        # INDICADORES DE VOLUMEN AVANZADOS (PARA FILTROS DE REGLAS)
         # ====================================================================
+        # NOTA: Estos indicadores se calculan para uso en lógica de reglas del backtester,
+        # pero NO se incluyen en la lista de FEATURES del modelo XGBoost.
+        
         # OBV (On-Balance Volume): Acumula volumen basado en la dirección del precio
         # Valores crecientes = Acumulación (compradores dominan)
         # Valores decrecientes = Distribución (vendedores dominan)
@@ -159,12 +162,22 @@ def crear_caracteristicas(datos: pd.DataFrame, target_column: str = 'Target') ->
         # Permite identificar la tendencia del volumen acumulado
         df['OBV_SMA_20'] = ta.sma(df['OBV'], length=20)
         
-        # MFI (Money Flow Index): Indicador de momentum que incorpora volumen
+        # MFI_14 (Money Flow Index): Indicador de momentum que incorpora volumen
         # Rango: 0-100
         # > 80: Sobrecompra (posible reversión bajista)
         # < 20: Sobreventa (posible reversión alcista)
         # 14 períodos: Estándar para identificar flujos de dinero
-        df['MFI'] = ta.mfi(df['High'], df['Low'], df['Close'], df['Volume'], length=14)
+        df['MFI_14'] = ta.mfi(df['High'], df['Low'], df['Close'], df['Volume'], length=14)
+        
+        # Manejar NaN iniciales en indicadores de volumen
+        # OBV: Rellenar NaN iniciales con 0 (primer valor es 0 por definición)
+        df['OBV'] = df['OBV'].fillna(0)
+        
+        # OBV_SMA_20: Rellenar NaN iniciales con bfill (backward fill) desde el primer valor válido
+        df['OBV_SMA_20'] = df['OBV_SMA_20'].bfill().fillna(0)
+        
+        # MFI_14: Rellenar NaN iniciales con 50 (valor neutral del indicador)
+        df['MFI_14'] = df['MFI_14'].fillna(50)
         
         # Vol_Trend: Indicador booleano de tendencia de volumen
         # 1: OBV > OBV_SMA_20 (volumen acumulado en tendencia alcista)

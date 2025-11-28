@@ -407,6 +407,14 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                 logger.info(f"[BACKTEST] 📊 Filtro de Fuerza de Tendencia (ADX) activado - Umbral por defecto: {adx_threshold}")
             usar_filtro_adx = True
         
+        # Verificar que OBV y OBV_SMA_20 estén disponibles para filtro de volumen
+        if 'OBV' not in backtest_df.columns or 'OBV_SMA_20' not in backtest_df.columns:
+            logger.warning("[BACKTEST] ⚠️ OBV u OBV_SMA_20 no encontrados. El filtro de volumen no se aplicará.")
+            usar_filtro_volumen = False
+        else:
+            logger.info(f"[BACKTEST] 📊 Filtro de Volumen (OBV) activado - Confirmación de volumen requerida")
+            usar_filtro_volumen = True
+        
         # Análisis preliminar de señales
         total_señales_compra = (backtest_df['Signal'] == 1).sum()
         total_señales_venta = (backtest_df['Signal'] == 0).sum()
@@ -525,7 +533,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                     logger.debug(f"⚪ [MANTENER POSICIÓN] Todas las condiciones de salida son False. Manteniendo posición.")
 
             # ====================================================================
-            # LÓGICA DE ENTRADA: Señal de Compra (con Filtros de Domingo y ADX)
+            # LÓGICA DE ENTRADA: Señal de Compra (con Filtros: Domingo, ADX y Volumen)
             # ====================================================================
             if signal == 1 and not en_posicion:
                 # ====================================================================
@@ -570,90 +578,123 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                         # Si no hay filtro ADX activado, no filtrar
                         adx_filtrado = False
                     
-                    # Si el filtro ADX no bloqueó la operación, proceder con la compra
+                    # Si el filtro ADX no bloqueó la operación, verificar filtro de volumen
                     if not adx_filtrado:
-                        # No es domingo y tendencia fuerte: proceder con la lógica de compra completa
                         # ====================================================================
-                        # 1. CÁLCULO DE RIESGO (Dinámico o Fijo)
+                        # FILTRO DE VOLUMEN: Solo operar cuando OBV >= OBV_SMA_20 (volumen fuerte)
                         # ====================================================================
-                        logger.debug(f"🟢 [INTENTO DE COMPRA] en_posicion={en_posicion}, señal={signal}")
-                        logger.debug(f"[EVALUANDO COMPRA] Efectivo disponible: ${efectivo:.2f}")
+                        volumen_filtrado = False
                         
-                        # Calcular risk_factor basado en ATR (si está disponible)
-                        if usar_riesgo_dinamico:
-                            # Obtener ATR actual
-                            atr_actual = row['ATR_14']
-                            
-                            # Calcular cuantiles usando SOLO datos históricos hasta esta fecha
-                            # (Evitar lookahead bias: solo usar datos pasados)
-                            datos_historicos = backtest_df.iloc[:idx + 1]  # Todos los datos hasta hoy (inclusive)
-                            
-                            logger.debug(f"[RIESGO DINÁMICO] ATR actual: {atr_actual:.2f} | Datos históricos disponibles: {len(datos_historicos)}")
-                            
-                            # Necesitamos al menos 252 días (1 año) para calcular cuantiles robustos
-                            if len(datos_historicos) >= 252:
-                                # Usar el último año de datos históricos
-                                ventana_historica = datos_historicos.tail(252)
-                                atr_cuantil_25 = ventana_historica['ATR_14'].quantile(0.25)
-                                atr_cuantil_75 = ventana_historica['ATR_14'].quantile(0.75)
-                            else:
-                                # Si no hay suficientes datos, usar todos los disponibles
-                                atr_cuantil_25 = datos_historicos['ATR_14'].quantile(0.25)
-                                atr_cuantil_75 = datos_historicos['ATR_14'].quantile(0.75)
-                            
-                            logger.debug(f"[RIESGO DINÁMICO] Cuantil 25: {atr_cuantil_25:.2f} | Cuantil 75: {atr_cuantil_75:.2f}")
-                            
-                            # Determinar el factor de riesgo según régimen de volatilidad
-                            if atr_actual > atr_cuantil_75:
-                                # ALTA VOLATILIDAD: Reducir exposición
-                                risk_factor = 0.05
-                                nivel_volatilidad = "ALTA"
-                            elif atr_actual < atr_cuantil_25:
-                                # BAJA VOLATILIDAD: Aumentar exposición
-                                risk_factor = 0.12
-                                nivel_volatilidad = "BAJA"
-                            else:
-                                # VOLATILIDAD NORMAL: Exposición estándar
-                                risk_factor = 0.10
-                                nivel_volatilidad = "NORMAL"
-                            
-                            logger.debug(f"[RIESGO DINÁMICO] Régimen: {nivel_volatilidad} → Risk Factor: {risk_factor:.0%}")
-                            
-                            risk_factors_usados.append(risk_factor)
-                            volatilidades_detectadas.append(nivel_volatilidad)
+                        if usar_filtro_volumen:
+                            try:
+                                # Obtener valores de OBV y OBV_SMA_20
+                                obv_valor = row.get('OBV', None)
+                                obv_sma_20_valor = row.get('OBV_SMA_20', None)
+                                
+                                if obv_valor is None or pd.isna(obv_valor) or obv_sma_20_valor is None or pd.isna(obv_sma_20_valor):
+                                    # Si no hay valores disponibles, asumir volumen válido (no filtrar)
+                                    logger.debug(f"[FILTER] OBV u OBV_SMA_20 no disponibles en esta fecha. Asumiendo volumen válido.")
+                                    volumen_filtrado = False
+                                elif obv_valor < obv_sma_20_valor:
+                                    # Volumen débil: filtrar la operación
+                                    logger.debug(f"[FILTER] 📉 Señal de compra ignorada por Volumen débil (OBV < SMA20).")
+                                    volumen_filtrado = True
+                                else:
+                                    # Volumen fuerte: OBV >= OBV_SMA_20, continuar con la compra
+                                    logger.debug(f"[FILTER] ✅ Volumen confirmado")
+                                    volumen_filtrado = False
+                            except Exception as e:
+                                # Manejo de errores: si algo falla, asumir volumen válido
+                                logger.warning(f"[FILTER] ⚠️ Error al evaluar volumen: {str(e)}. Asumiendo volumen válido.")
+                                volumen_filtrado = False
                         else:
-                            # Sin riesgo dinámico: usar tamaño fijo del 10%
-                            risk_factor = 0.10
-                            nivel_volatilidad = "FIJO"
-                            logger.debug(f"[RIESGO FIJO] Risk Factor: {risk_factor:.0%}")
+                            # Si no hay filtro de volumen activado, no filtrar
+                            volumen_filtrado = False
                         
-                        # ====================================================================
-                        # 2. EJECUCIÓN DE LA ORDEN DE COMPRA
-                        # ====================================================================
-                        efectivo_antes = efectivo
-                        monto_a_invertir = efectivo * risk_factor
-                        efectivo_post_comision = monto_a_invertir * (1 - asset_config.COSTOS_TRANSACCION)
-                        cantidad_activo = efectivo_post_comision / precio_actual
-                        efectivo = efectivo - monto_a_invertir  # Reducir efectivo disponible
-                        
-                        # ====================================================================
-                        # 3. ACTUALIZACIÓN DE VARIABLES DE ESTADO
-                        # ====================================================================
-                        precio_entrada = precio_actual
-                        precio_maximo_trade = precio_actual
-                        num_operaciones += 1
-                        
-                        # Registrar fecha de entrada para el trade
-                        fecha_entrada = fecha
-                        
-                        logger.debug(f"✅ [COMPRA EJECUTADA] Operación #{num_operaciones}")
-                        logger.debug(f"   → Fecha entrada: {fecha_entrada.date()}")
-                        logger.debug(f"   → Volatilidad: {nivel_volatilidad} | Risk Factor: {risk_factor:.0%}")
-                        logger.debug(f"   → Monto invertido: ${monto_a_invertir:.2f} ({risk_factor:.0%} de ${efectivo_antes:.2f})")
-                        logger.debug(f"   → Comisión: ${monto_a_invertir * asset_config.COSTOS_TRANSACCION:.2f}")
-                        logger.debug(f"   → Cantidad comprada: {cantidad_activo:.8f} unidades a ${precio_actual:.2f}")
-                        logger.debug(f"   → Precio entrada: ${precio_entrada:.2f}")
-                        logger.debug(f"[ESTADO POST-COMPRA] Efectivo=${efectivo:.2f}, Cantidad Activo={cantidad_activo:.8f}, Capital Total=${efectivo + (cantidad_activo * precio_actual):.2f}")
+                        # Si el filtro de volumen no bloqueó la operación, proceder con la compra
+                        if not volumen_filtrado:
+                            # No es domingo, tendencia fuerte y volumen confirmado: proceder con la lógica de compra completa
+                            # ====================================================================
+                            # 1. CÁLCULO DE RIESGO (Dinámico o Fijo)
+                            # ====================================================================
+                            logger.debug(f"🟢 [INTENTO DE COMPRA] en_posicion={en_posicion}, señal={signal}")
+                            logger.debug(f"[EVALUANDO COMPRA] Efectivo disponible: ${efectivo:.2f}")
+                            
+                            # Calcular risk_factor basado en ATR (si está disponible)
+                            if usar_riesgo_dinamico:
+                                # Obtener ATR actual
+                                atr_actual = row['ATR_14']
+                                
+                                # Calcular cuantiles usando SOLO datos históricos hasta esta fecha
+                                # (Evitar lookahead bias: solo usar datos pasados)
+                                datos_historicos = backtest_df.iloc[:idx + 1]  # Todos los datos hasta hoy (inclusive)
+                                
+                                logger.debug(f"[RIESGO DINÁMICO] ATR actual: {atr_actual:.2f} | Datos históricos disponibles: {len(datos_historicos)}")
+                                
+                                # Necesitamos al menos 252 días (1 año) para calcular cuantiles robustos
+                                if len(datos_historicos) >= 252:
+                                    # Usar el último año de datos históricos
+                                    ventana_historica = datos_historicos.tail(252)
+                                    atr_cuantil_25 = ventana_historica['ATR_14'].quantile(0.25)
+                                    atr_cuantil_75 = ventana_historica['ATR_14'].quantile(0.75)
+                                else:
+                                    # Si no hay suficientes datos, usar todos los disponibles
+                                    atr_cuantil_25 = datos_historicos['ATR_14'].quantile(0.25)
+                                    atr_cuantil_75 = datos_historicos['ATR_14'].quantile(0.75)
+                                
+                                logger.debug(f"[RIESGO DINÁMICO] Cuantil 25: {atr_cuantil_25:.2f} | Cuantil 75: {atr_cuantil_75:.2f}")
+                                
+                                # Determinar el factor de riesgo según régimen de volatilidad
+                                if atr_actual > atr_cuantil_75:
+                                    # ALTA VOLATILIDAD: Reducir exposición
+                                    risk_factor = 0.05
+                                    nivel_volatilidad = "ALTA"
+                                elif atr_actual < atr_cuantil_25:
+                                    # BAJA VOLATILIDAD: Aumentar exposición
+                                    risk_factor = 0.12
+                                    nivel_volatilidad = "BAJA"
+                                else:
+                                    # VOLATILIDAD NORMAL: Exposición estándar
+                                    risk_factor = 0.10
+                                    nivel_volatilidad = "NORMAL"
+                                
+                                logger.debug(f"[RIESGO DINÁMICO] Régimen: {nivel_volatilidad} → Risk Factor: {risk_factor:.0%}")
+                                
+                                risk_factors_usados.append(risk_factor)
+                                volatilidades_detectadas.append(nivel_volatilidad)
+                            else:
+                                # Sin riesgo dinámico: usar tamaño fijo del 10%
+                                risk_factor = 0.10
+                                nivel_volatilidad = "FIJO"
+                                logger.debug(f"[RIESGO FIJO] Risk Factor: {risk_factor:.0%}")
+                            
+                            # ====================================================================
+                            # 2. EJECUCIÓN DE LA ORDEN DE COMPRA
+                            # ====================================================================
+                            efectivo_antes = efectivo
+                            monto_a_invertir = efectivo * risk_factor
+                            efectivo_post_comision = monto_a_invertir * (1 - asset_config.COSTOS_TRANSACCION)
+                            cantidad_activo = efectivo_post_comision / precio_actual
+                            efectivo = efectivo - monto_a_invertir  # Reducir efectivo disponible
+                            
+                            # ====================================================================
+                            # 3. ACTUALIZACIÓN DE VARIABLES DE ESTADO
+                            # ====================================================================
+                            precio_entrada = precio_actual
+                            precio_maximo_trade = precio_actual
+                            num_operaciones += 1
+                            
+                            # Registrar fecha de entrada para el trade
+                            fecha_entrada = fecha
+                            
+                            logger.debug(f"✅ [COMPRA EJECUTADA] Operación #{num_operaciones}")
+                            logger.debug(f"   → Fecha entrada: {fecha_entrada.date()}")
+                            logger.debug(f"   → Volatilidad: {nivel_volatilidad} | Risk Factor: {risk_factor:.0%}")
+                            logger.debug(f"   → Monto invertido: ${monto_a_invertir:.2f} ({risk_factor:.0%} de ${efectivo_antes:.2f})")
+                            logger.debug(f"   → Comisión: ${monto_a_invertir * asset_config.COSTOS_TRANSACCION:.2f}")
+                            logger.debug(f"   → Cantidad comprada: {cantidad_activo:.8f} unidades a ${precio_actual:.2f}")
+                            logger.debug(f"   → Precio entrada: ${precio_entrada:.2f}")
+                            logger.debug(f"[ESTADO POST-COMPRA] Efectivo=${efectivo:.2f}, Cantidad Activo={cantidad_activo:.8f}, Capital Total=${efectivo + (cantidad_activo * precio_actual):.2f}")
             else:
                 # No se cumplieron las condiciones de compra
                 if signal == 0:
