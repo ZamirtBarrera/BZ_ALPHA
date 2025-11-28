@@ -148,6 +148,31 @@ def crear_caracteristicas(datos: pd.DataFrame, target_column: str = 'Target') ->
         df.drop(columns=['SMA_200'], inplace=True)
         
         # ====================================================================
+        # INDICADORES DE VOLUMEN AVANZADOS
+        # ====================================================================
+        # OBV (On-Balance Volume): Acumula volumen basado en la dirección del precio
+        # Valores crecientes = Acumulación (compradores dominan)
+        # Valores decrecientes = Distribución (vendedores dominan)
+        df['OBV'] = ta.obv(df['Close'], df['Volume'])
+        
+        # OBV_SMA_20: Media móvil simple de 20 períodos del OBV
+        # Permite identificar la tendencia del volumen acumulado
+        df['OBV_SMA_20'] = ta.sma(df['OBV'], length=20)
+        
+        # MFI (Money Flow Index): Indicador de momentum que incorpora volumen
+        # Rango: 0-100
+        # > 80: Sobrecompra (posible reversión bajista)
+        # < 20: Sobreventa (posible reversión alcista)
+        # 14 períodos: Estándar para identificar flujos de dinero
+        df['MFI'] = ta.mfi(df['High'], df['Low'], df['Close'], df['Volume'], length=14)
+        
+        # Vol_Trend: Indicador booleano de tendencia de volumen
+        # 1: OBV > OBV_SMA_20 (volumen acumulado en tendencia alcista)
+        # 0: OBV <= OBV_SMA_20 (volumen acumulado en tendencia bajista o neutral)
+        # Útil para identificar oportunidades ocultas cuando ADX < 25
+        df['Vol_Trend'] = (df['OBV'] > df['OBV_SMA_20']).astype(int)
+        
+        # ====================================================================
         # VARIABLE TARGET
         # ====================================================================
         # Target: True si el precio de mañana es mayor que el de hoy
