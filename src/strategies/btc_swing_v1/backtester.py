@@ -1,24 +1,30 @@
 """
-BZ Alpha - Backtester v3.5 (SALIDA ASIMÉTRICA)
+BZ Alpha - Backtester v3.6 (SALIDA HÍBRIDA: BREAK-EVEN + TRAILING STOP)
 Módulo crítico para Walk-Forward Analysis y Backtesting.
 
-VERSIÓN 3.5: LÓGICA DE SALIDA ASIMÉTRICA (NUEVO)
-=================================================
+VERSIÓN 3.6: ESTRATEGIA HÍBRIDA DE SALIDA (NUEVO)
+==================================================
 - Estrategia: Long-Only con Walk-Forward Analysis
 - Trailing Stop Loss: 20% (optimizado mediante experimentación)
 - Tamaño de Posición Dinámico: Basado en ATR
-- SALIDA ASIMÉTRICA: Más estricta que entrada para dejar correr ganancias
+- SALIDA HÍBRIDA: Break-Even + Trailing Stop Estándar
 - Sin look-ahead bias: Predicciones out-of-sample con shift
 - Simulación realista: Costos de transacción incluidos
 
-LÓGICA DE SALIDA ASIMÉTRICA v3.5
-=================================
+LÓGICA DE SALIDA HÍBRIDA v3.6
+==============================
 Condición de ENTRADA: Señal = 1
 Condición de SALIDA: TSL activado O (Señal = 0 Y Precio < SMA_20)
 
-Objetivo: Ser más "paciente" con operaciones ganadoras
-- Si señal = 0 pero precio > SMA_20 → MANTENER posición
-- Solo salir cuando hay confirmación bajista (cruce bajo SMA_20)
+REGLAS DE SALIDA:
+1. Trailing Stop Loss (TSL) Estándar: Basado en precio máximo del trade
+2. Break-Even: Si ROI > 5%, mover Stop Loss a Precio Entrada + 1%
+   - El Stop Loss nunca baja: max(TSL_estándar, Precio_Entrada * 1.01)
+   - Solo un nivel de bloqueo (5%), el TSL estándar maneja el resto
+
+Objetivo: Proteger ganancias tempranas sin restringir demasiado el precio
+- Break-Even asegura ganancias mínimas del 1% cuando ROI > 5%
+- TSL estándar permite que las ganancias continúen creciendo
 
 CORRECCIONES CRÍTICAS IMPLEMENTADAS
 ====================================
@@ -29,6 +35,7 @@ CORRECCIONES CRÍTICAS IMPLEMENTADAS
 ✓ Corrección #5: Contabilidad de venta corregida - SUMAR efectivo en vez de REEMPLAZAR
 ✓ Corrección #6: Análisis detallado de trades (v3.4)
 ✓ Corrección #7: Lógica de salida asimétrica (v3.5)
+✓ Corrección #8: Estrategia híbrida Break-Even + TSL (v3.6)
 
 GUARDIÁN DE RIESGO v3.0
 ========================
@@ -462,12 +469,35 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
             # LÓGICA DE SALIDA (Trailing Stop Loss o Señal de Venta)
             # ====================================================================
             if en_posicion:
-                nivel_tsl = precio_maximo_trade * (1 - tsl_a_usar)
+                # Calcular TSL estándar basado en precio máximo del trade
+                nivel_tsl_estandar = precio_maximo_trade * (1 - tsl_a_usar)
+                
+                # ====================================================================
+                # REGLA DE BLOQUEO BREAK-EVEN (Híbrida: Break-Even + TSL Estándar)
+                # ====================================================================
+                # Calcular ROI del trade
+                roi_actual = (precio_actual - precio_entrada) / precio_entrada
+                
+                # Si ROI > 5%, activar Break-Even al +1% del precio de entrada
+                nivel_tsl = nivel_tsl_estandar  # Inicializar con TSL estándar
+                break_even_activo = False
+                
+                if roi_actual > 0.05:  # ROI > 5%
+                    break_even_stop = precio_entrada * 1.01  # Precio entrada + 1%
+                    # El stop loss nunca debe bajar: usar el máximo entre TSL estándar y Break-Even
+                    nivel_tsl = max(nivel_tsl_estandar, break_even_stop)
+                    break_even_activo = True
+                    
+                    logger.debug(f"[PROFIT PROTECT] 🛡️ Trade asegurado al +1% (ROI actual > 5%)")
+                    logger.debug(f"   → ROI actual: {roi_actual*100:.2f}% | Precio entrada: ${precio_entrada:.2f}")
+                    logger.debug(f"   → Break-Even Stop: ${break_even_stop:.2f} | TSL estándar: ${nivel_tsl_estandar:.2f}")
+                    logger.debug(f"   → Stop Loss final: ${nivel_tsl:.2f} (max de ambos)")
                 
                 # Obtener SMA_20 para lógica de salida asimétrica
                 sma_20 = row.get('SMA_20', precio_actual)  # Fallback al precio actual si no existe
                 
                 logger.debug(f"[EVALUANDO SALIDA] Precio Máximo Trade: ${precio_maximo_trade:.2f} | Nivel TSL: ${nivel_tsl:.2f}")
+                logger.debug(f"[EVALUANDO SALIDA] ROI actual: {roi_actual*100:.2f}% | Break-Even activo: {break_even_activo}")
                 logger.debug(f"[EVALUANDO SALIDA] SMA_20: ${sma_20:.2f} | Precio actual: ${precio_actual:.2f}")
                 logger.debug(f"[EVALUANDO SALIDA] Condiciones: precio_actual < nivel_tsl = {precio_actual < nivel_tsl} | signal == 0 = {signal == 0} | precio_actual < SMA_20 = {precio_actual < sma_20}")
                 

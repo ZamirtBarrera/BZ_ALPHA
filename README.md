@@ -1,6 +1,7 @@
 ./venv/Scripts/python.exe main.py 
 ./venv/Scripts/python.exe run_bot.py
 ./venv/Scripts/python.exe run_bot.py --asset btc_usd
+./venv/Scripts/python.exe run_bot.py --asset btc_usd --loop #Dejalo ejecutando en un bucle
 rm BTC-USD_data.csv
 
 # 🚀 BZ Alpha - Sistema de Trading Algorítmico v2.1-risk-managed

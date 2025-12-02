@@ -431,6 +431,141 @@ class AlpacaConnection:
             import traceback
             logger.debug(traceback.format_exc())
             return None
+    
+    def obtener_ordenes_pendientes(self, ticker: Optional[str] = None) -> Optional[list]:
+        """
+        Obtiene todas las órdenes pendientes, opcionalmente filtradas por ticker.
+        
+        Args:
+            ticker: Símbolo del activo (opcional). Si se proporciona, filtra órdenes de ese ticker.
+        
+        Returns:
+            Lista de órdenes pendientes, o None si hay error
+        """
+        try:
+            if not self.esta_conectado():
+                logger.error("[ALPACA] No hay conexión activa con Alpaca")
+                return None
+            
+            # Obtener todas las órdenes pendientes
+            ordenes = self.trading_client.get_orders(
+                status='open',  # Solo órdenes abiertas/pendientes
+                limit=100  # Límite de órdenes a obtener
+            )
+            
+            ordenes_info = []
+            for orden in ordenes:
+                # Si se especificó un ticker, filtrar
+                if ticker:
+                    ticker_alpaca = ticker.replace('-', '')
+                    if orden.symbol != ticker_alpaca:
+                        continue
+                
+                info_orden = {
+                    'order_id': str(orden.id),
+                    'symbol': orden.symbol,
+                    'qty': float(orden.qty),
+                    'side': orden.side.value if hasattr(orden.side, 'value') else str(orden.side),
+                    'type': orden.type.value if hasattr(orden.type, 'value') else str(orden.type),
+                    'status': orden.status.value if hasattr(orden.status, 'value') else str(orden.status),
+                    'stop_price': float(orden.stop_price) if orden.stop_price else None,
+                    'limit_price': float(orden.limit_price) if orden.limit_price else None,
+                    'created_at': orden.created_at
+                }
+                ordenes_info.append(info_orden)
+            
+            logger.debug(f"[ALPACA] Órdenes pendientes encontradas: {len(ordenes_info)}")
+            return ordenes_info
+            
+        except Exception as e:
+            logger.error(f"[ALPACA] Error obteniendo órdenes pendientes: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
+            return None
+    
+    def crear_orden_stop_loss(self, ticker: str, cantidad: float, precio_stop: float) -> Optional[Dict[str, Any]]:
+        """
+        Crea una orden de Stop Loss para proteger una posición.
+        
+        Args:
+            ticker: Símbolo del activo (ej: 'BTC-USD')
+            cantidad: Cantidad a vender cuando se active el stop
+            precio_stop: Precio al que se activará el stop loss
+        
+        Returns:
+            Información de la orden creada, o None si hay error
+        """
+        try:
+            if not self.esta_conectado():
+                logger.error("[ALPACA] No hay conexión activa con Alpaca")
+                return None
+            
+            # Importar clases necesarias
+            from alpaca.trading.requests import StopOrderRequest
+            from alpaca.trading.enums import OrderSide, TimeInForce
+            
+            ticker_alpaca = ticker.replace('-', '')
+            
+            logger.info(f"[ALPACA] Creando orden Stop Loss para {ticker}: {cantidad} @ ${precio_stop:.2f}")
+            
+            # Crear orden de Stop Loss
+            stop_order_data = StopOrderRequest(
+                symbol=ticker_alpaca,
+                qty=cantidad,
+                side=OrderSide.SELL,  # Stop Loss siempre es venta
+                stop_price=precio_stop,
+                time_in_force=TimeInForce.GTC  # Good Till Canceled
+            )
+            
+            # Enviar orden
+            orden = self.trading_client.submit_order(order_data=stop_order_data)
+            
+            logger.info(f"[ALPACA] ✅ Orden Stop Loss creada exitosamente")
+            logger.info(f"[ALPACA] ID de orden: {orden.id}")
+            logger.info(f"[ALPACA] Precio Stop: ${precio_stop:.2f}")
+            
+            return {
+                'order_id': str(orden.id),
+                'status': orden.status.value if hasattr(orden.status, 'value') else str(orden.status),
+                'symbol': orden.symbol,
+                'qty': float(orden.qty),
+                'stop_price': float(orden.stop_price) if orden.stop_price else None,
+                'created_at': orden.created_at
+            }
+            
+        except Exception as e:
+            logger.error(f"[ALPACA] ❌ Error creando orden Stop Loss: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
+            return None
+    
+    def cancelar_orden(self, order_id: str) -> bool:
+        """
+        Cancela una orden pendiente.
+        
+        Args:
+            order_id: ID de la orden a cancelar
+        
+        Returns:
+            True si se canceló exitosamente, False en caso contrario
+        """
+        try:
+            if not self.esta_conectado():
+                logger.error("[ALPACA] No hay conexión activa con Alpaca")
+                return False
+            
+            logger.info(f"[ALPACA] Cancelando orden {order_id}...")
+            
+            self.trading_client.cancel_order_by_id(order_id)
+            
+            logger.info(f"[ALPACA] ✅ Orden {order_id} cancelada exitosamente")
+            return True
+            
+        except Exception as e:
+            logger.error(f"[ALPACA] ❌ Error cancelando orden {order_id}: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
+            return False
 
 
 # Función de utilidad para probar la conexión
