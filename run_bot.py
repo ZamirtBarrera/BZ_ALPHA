@@ -525,13 +525,27 @@ def ejecutar_trading_vivo(asset_name: str, strategy_name: str, paper: bool = Tru
         logger.info("[TRADE] 🟢 Señal de COMPRA detectada")
         logger.info("[TRADE] Ejecutando orden de compra...")
         
-        # Calcular cantidad a comprar (usar 95% del poder de compra para dejar margen)
+        # Calcular cantidad a comprar (usar 95% del efectivo disponible para dejar margen)
         if info_cuenta:
-            poder_compra = float(info_cuenta['buying_power'])
-            cantidad_usd = poder_compra * 0.95  # Usar 95% del poder de compra
-            cantidad_activo = cantidad_usd / precio_actual
+            # Obtener efectivo disponible (cash) - NO usar buying_power (margen)
+            efectivo_disponible = float(info_cuenta['cash'])
+            monto_inversion = efectivo_disponible * 0.95  # Usar 95% del efectivo (5% de colchón)
+            cantidad_activo = monto_inversion / precio_actual
             
-            logger.info(f"[TRADE] Cantidad a comprar: {cantidad_activo:.8f} {ticker} (${cantidad_usd:,.2f})")
+            # Redondear cantidad a 8 decimales para criptomonedas (precisión de Alpaca)
+            # Para acciones, Alpaca manejará el redondeo automáticamente
+            cantidad_activo = round(cantidad_activo, 8)
+            
+            # Validar que la cantidad sea mayor a 0
+            if cantidad_activo <= 0:
+                logger.error(f"[TRADE] ❌ Cantidad calculada inválida: {cantidad_activo}")
+                logger.error(f"[TRADE] Efectivo disponible: ${efectivo_disponible:,.2f}, Precio: ${precio_actual:,.2f}")
+                return False
+            
+            logger.info(f"[TRADE] Efectivo disponible (cash): ${efectivo_disponible:,.2f}")
+            logger.info(f"[TRADE] Monto a invertir (95% del cash): ${monto_inversion:,.2f}")
+            logger.info(f"[TRADE] Cantidad a comprar: {cantidad_activo:.8f} {ticker}")
+            logger.info(f"[TRADE] Precio estimado: ${precio_actual:,.2f}")
             
             # Ejecutar orden de compra
             resultado = alpaca.enviar_orden_mercado(ticker, cantidad_activo, 'buy')
