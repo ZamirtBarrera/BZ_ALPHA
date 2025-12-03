@@ -502,6 +502,166 @@ def _ejecutar_test_estabilidad(best_params: Dict, best_sharpe: float,
     return (es_estable, sharpe_promedio_vecinos)
 
 
+def verificar_consenso_top_n(study: optuna.Study, n: int = 10) -> None:
+    """
+    Analiza la coherencia de los mejores resultados encontrados por Optuna.
+    
+    FASE 2: CONSENSO TOP-N
+    ======================
+    Extrae los Top-N mejores trials y analiza la dispersión de sus parámetros.
+    Si la dispersión es muy alta, indica que los mejores modelos usan parámetros
+    opuestos, lo cual es una mala señal (posible ruido/aleatoriedad).
+    
+    Args:
+        study: Objeto Study de Optuna con los trials completados
+        n: Número de mejores trials a analizar (default: 10)
+    """
+    logger.info("\n" + "=" * 80)
+    logger.info("[CONSENSUS] Analizando Top 10 trials...")
+    logger.info("=" * 80)
+    
+    # Obtener trials completados y ordenados por valor (mejor primero)
+    trials_completados = [
+        trial for trial in study.trials 
+        if trial.state == optuna.trial.TrialState.COMPLETE
+    ]
+    
+    if len(trials_completados) == 0:
+        logger.warning("[CONSENSUS] ⚠️  No hay trials completados para analizar")
+        return
+    
+    # Ordenar por valor (descendente, ya que maximizamos Sharpe Ratio)
+    trials_ordenados = sorted(
+        trials_completados, 
+        key=lambda t: t.value if t.value is not None else float('-inf'),
+        reverse=True
+    )
+    
+    # Tomar los Top-N
+    n_actual = min(n, len(trials_ordenados))
+    top_n_trials = trials_ordenados[:n_actual]
+    
+    logger.info(f"[CONSENSUS] Analizando {n_actual} mejores trials de {len(trials_completados)} completados")
+    
+    if n_actual < n:
+        logger.warning(f"[CONSENSUS] ⚠️  Solo hay {n_actual} trials completados (se solicitaban {n})")
+    
+    # Extraer parámetros numéricos clave
+    parametros_clave = ['adx_threshold', 'n_estimators']
+    parametros_adicionales = [
+        'max_depth', 'learning_rate', 'subsample', 'colsample_bytree',
+        'min_child_weight', 'gamma', 'reg_alpha', 'reg_lambda'
+    ]
+    
+    # Almacenar valores de parámetros
+    valores_parametros = {param: [] for param in parametros_clave + parametros_adicionales}
+    
+    for trial in top_n_trials:
+        for param_name in valores_parametros.keys():
+            if param_name in trial.params:
+                valores_parametros[param_name].append(trial.params[param_name])
+    
+    # Calcular dispersión para cada parámetro
+    dispersiones = {}
+    dispersiones_relativas = {}
+    
+    for param_name in valores_parametros.keys():
+        valores = valores_parametros[param_name]
+        if len(valores) > 1:
+            std_valor = np.std(valores)
+            mean_valor = np.mean(valores)
+            dispersiones[param_name] = std_valor
+            
+            # Calcular desviación estándar relativa (coeficiente de variación)
+            if mean_valor != 0:
+                cv = (std_valor / abs(mean_valor)) * 100  # En porcentaje
+                dispersiones_relativas[param_name] = cv
+            else:
+                dispersiones_relativas[param_name] = float('inf') if std_valor > 0 else 0.0
+        elif len(valores) == 1:
+            dispersiones[param_name] = 0.0
+            dispersiones_relativas[param_name] = 0.0
+    
+    # Logging de resultados
+    logger.info("\n[CONSENSUS] 📊 ANÁLISIS DE DISPERSIÓN DE PARÁMETROS:")
+    logger.info("[CONSENSUS] " + "-" * 76)
+    
+    # Análisis especial para ADX (parámetro crítico)
+    if 'adx_threshold' in dispersiones:
+        std_adx = dispersiones['adx_threshold']
+        cv_adx = dispersiones_relativas.get('adx_threshold', 0.0)
+        
+        # Obtener valores para mostrar rango
+        valores_adx = valores_parametros['adx_threshold']
+        min_adx = min(valores_adx) if valores_adx else 0
+        max_adx = max(valores_adx) if valores_adx else 0
+        mean_adx = np.mean(valores_adx) if valores_adx else 0
+        
+        # Clasificar dispersión
+        if std_adx > 15:
+            nivel_dispersion = "MUY ALTA ⚠️"
+        elif std_adx > 10:
+            nivel_dispersion = "Alta"
+        elif std_adx > 5:
+            nivel_dispersion = "Moderada"
+        else:
+            nivel_dispersion = "Baja"
+        
+        logger.info(f"[CONSENSUS] Dispersión ADX: {std_adx:.2f} ({nivel_dispersion})")
+        logger.info(f"[CONSENSUS]   • Rango: {min_adx:.0f} - {max_adx:.0f} (Media: {mean_adx:.2f})")
+        logger.info(f"[CONSENSUS]   • Coeficiente de Variación: {cv_adx:.2f}%")
+        
+        # Verificar umbral de alerta
+        if std_adx > 15:
+            logger.warning("\n" + "!" * 80)
+            logger.warning("⚠️  ALERTA: Falta de consenso en los parámetros. El activo podría ser aleatorio.")
+            logger.warning("!" * 80)
+            logger.warning(f"[CONSENSUS] ⚠️  La desviación estándar de ADX threshold ({std_adx:.2f})")
+            logger.warning(f"[CONSENSUS] ⚠️  es superior a 15 puntos, indicando alta dispersión.")
+            logger.warning(f"[CONSENSUS] ⚠️  Los mejores modelos usan valores muy diferentes de ADX:")
+            logger.warning(f"[CONSENSUS] ⚠️  desde {min_adx:.0f} hasta {max_adx:.0f}.")
+            logger.warning(f"[CONSENSUS] ⚠️  Esto sugiere que el activo podría ser aleatorio o que")
+            logger.warning(f"[CONSENSUS] ⚠️  no hay un consenso claro sobre los parámetros óptimos.")
+            logger.warning(f"[CONSENSUS] ⚠️  Se recomienda revisar la calidad de los datos y features.")
+            logger.warning("!" * 80 + "\n")
+    
+    # Análisis para n_estimators
+    if 'n_estimators' in dispersiones:
+        std_n_est = dispersiones['n_estimators']
+        valores_n_est = valores_parametros['n_estimators']
+        min_n_est = min(valores_n_est) if valores_n_est else 0
+        max_n_est = max(valores_n_est) if valores_n_est else 0
+        mean_n_est = np.mean(valores_n_est) if valores_n_est else 0
+        cv_n_est = dispersiones_relativas.get('n_estimators', 0.0)
+        
+        if std_n_est > 50:
+            nivel_dispersion = "MUY ALTA ⚠️"
+        elif std_n_est > 30:
+            nivel_dispersion = "Alta"
+        elif std_n_est > 15:
+            nivel_dispersion = "Moderada"
+        else:
+            nivel_dispersion = "Baja"
+        
+        logger.info(f"[CONSENSUS] Dispersión n_estimators: {std_n_est:.2f} ({nivel_dispersion})")
+        logger.info(f"[CONSENSUS]   • Rango: {min_n_est:.0f} - {max_n_est:.0f} (Media: {mean_n_est:.2f})")
+        logger.info(f"[CONSENSUS]   • Coeficiente de Variación: {cv_n_est:.2f}%")
+    
+    # Resumen de otros parámetros importantes
+    logger.info("\n[CONSENSUS] 📋 Dispersión de otros parámetros clave:")
+    for param_name in parametros_adicionales[:4]:  # Mostrar solo los primeros 4
+        if param_name in dispersiones and len(valores_parametros[param_name]) > 0:
+            std_val = dispersiones[param_name]
+            valores = valores_parametros[param_name]
+            mean_val = np.mean(valores)
+            cv_val = dispersiones_relativas.get(param_name, 0.0)
+            
+            logger.info(f"[CONSENSUS]   • {param_name:20s}: std={std_val:.4f}, CV={cv_val:.2f}%")
+    
+    logger.info("[CONSENSUS] " + "-" * 76)
+    logger.info("[CONSENSUS] Análisis de consenso completado.\n")
+
+
 def _ejecutar_test_estabilidad_con_tscv(best_params: Dict, best_sharpe: float,
                                         train_data: pd.DataFrame, features: List[str], 
                                         target: str, num_vecinos: int = 3,
@@ -789,6 +949,11 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
         logger.info("\n[RESULTADO] 📋 Hiperparámetros del trial ganador:")
         for param_name, param_value in best_params.items():
             logger.info(f"            • {param_name:20s}: {param_value}")
+        
+        # ====================================================================
+        # FASE 2: VERIFICACIÓN DE CONSENSO TOP-N
+        # ====================================================================
+        verificar_consenso_top_n(study, n=10)
         
         # ====================================================================
         # VALIDACIÓN FINAL Y GUARDADO: ACID TEST CONTRA HOLDOUT

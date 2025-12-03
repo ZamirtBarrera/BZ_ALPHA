@@ -6,9 +6,10 @@ rm BTC-USD_data.csv
 
 python train_fleet.py
 
-python generate_configs.py   # Configuracion de los activos
-python train_fleet.py        # Entrenar los modelos configurados
+python generate_configs.py     # Configuracion de los activos
+python train_fleet.py          # Entrenar los modelos configurados
 python run_portfolio.py --loop # Ejecutar los modelos entrenados
+python audit_fleet.py          #Hacer el Test
 
 
 
