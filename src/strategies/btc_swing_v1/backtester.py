@@ -782,9 +782,11 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
             # Convertir lista de trades a DataFrame
             trades_df = pd.DataFrame(trades_log)
             
-            # Guardar CSV en reports/
+            # Guardar CSV en reports/ con nombre dinámico basado en ticker
             os.makedirs('reports', exist_ok=True)
-            csv_filename = 'reports/trade_log_v3.4.csv'
+            # Sanitizar ticker para nombre de archivo (reemplazar caracteres especiales)
+            ticker_sanitizado = ticker.replace('/', '-').replace(' ', '_')
+            csv_filename = f'reports/trade_log_{ticker_sanitizado}.csv'
             trades_df.to_csv(csv_filename, index=False)
             logger.info(f"[TRADES] Registro guardado en: {csv_filename}")
             
