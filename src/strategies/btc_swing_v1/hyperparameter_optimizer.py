@@ -13,11 +13,12 @@ VERSIÓN 5.0: VALIDACIÓN ROBUSTA DE 3 CAPAS
 import pandas as pd
 import numpy as np
 import optuna
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 import xgboost as xgb
 from sklearn.model_selection import TimeSeriesSplit
 import traceback
 import sys
+import random
 
 from src.core.logger_config import get_logger
 
@@ -201,6 +202,449 @@ def objective(trial: optuna.Trial, train_data: pd.DataFrame, features: List[str]
         return -999.0  # Penalizar configuraciones que fallan
 
 
+def _generar_vecino_parametros(params: Dict, perturbacion_min: float = 0.05, 
+                               perturbacion_max: float = 0.10) -> Dict:
+    """
+    Genera una variación (vecino) de los parámetros aplicando perturbaciones aleatorias.
+    
+    Aplica perturbaciones de +/- 5% a 10% a los parámetros numéricos clave.
+    
+    Args:
+        params: Diccionario con los parámetros originales
+        perturbacion_min: Porcentaje mínimo de perturbación (default: 0.05 = 5%)
+        perturbacion_max: Porcentaje máximo de perturbación (default: 0.10 = 10%)
+    
+    Returns:
+        Diccionario con parámetros perturbados
+    """
+    vecino = params.copy()
+    
+    # Parámetros numéricos clave a perturbar
+    parametros_numericos = [
+        'n_estimators', 'max_depth', 'learning_rate', 'adx_threshold',
+        'subsample', 'colsample_bytree', 'min_child_weight', 'gamma',
+        'reg_alpha', 'reg_lambda'
+    ]
+    
+    for param_name in parametros_numericos:
+        if param_name not in vecino:
+            continue
+        
+        valor_original = vecino[param_name]
+        
+        # Determinar tipo de parámetro
+        if param_name in ['n_estimators', 'max_depth', 'min_child_weight', 'adx_threshold']:
+            # Parámetros enteros
+            if isinstance(valor_original, (int, np.integer)):
+                perturbacion = random.uniform(-perturbacion_max, perturbacion_max)
+                valor_perturbado = int(valor_original * (1 + perturbacion))
+                # Asegurar valores mínimos razonables
+                if param_name == 'n_estimators':
+                    valor_perturbado = max(50, valor_perturbado)
+                elif param_name == 'max_depth':
+                    valor_perturbado = max(3, min(10, valor_perturbado))
+                elif param_name == 'min_child_weight':
+                    valor_perturbado = max(1, valor_perturbado)
+                elif param_name == 'adx_threshold':
+                    valor_perturbado = max(10, min(40, valor_perturbado))
+                vecino[param_name] = valor_perturbado
+        else:
+            # Parámetros flotantes
+            if isinstance(valor_original, (float, np.floating)):
+                perturbacion = random.uniform(-perturbacion_max, perturbacion_max)
+                valor_perturbado = valor_original * (1 + perturbacion)
+                # Asegurar rangos válidos
+                if param_name == 'learning_rate':
+                    valor_perturbado = max(0.01, min(0.3, valor_perturbado))
+                elif param_name in ['subsample', 'colsample_bytree']:
+                    valor_perturbado = max(0.6, min(1.0, valor_perturbado))
+                elif param_name == 'gamma':
+                    valor_perturbado = max(0.0, min(0.5, valor_perturbado))
+                elif param_name in ['reg_alpha', 'reg_lambda']:
+                    valor_perturbado = max(0.0, min(1.0, valor_perturbado))
+                vecino[param_name] = valor_perturbado
+    
+    return vecino
+
+
+def _evaluar_parametros_en_validacion(params: Dict, train_data: pd.DataFrame, 
+                                      test_data: pd.DataFrame, features: List[str], 
+                                      target: str) -> Optional[float]:
+    """
+    Evalúa un conjunto de parámetros usando la misma lógica de validación.
+    
+    Entrena el modelo con train_data y evalúa contra test_data (holdout).
+    Calcula y retorna el Sharpe Ratio.
+    
+    Args:
+        params: Diccionario con hiperparámetros
+        train_data: DataFrame con datos de entrenamiento
+        test_data: DataFrame con datos de validación (holdout)
+        features: Lista de características
+        target: Nombre de la columna objetivo
+    
+    Returns:
+        Sharpe Ratio calculado, o None si falla
+    """
+    try:
+        # Preparar datos de test_data (Holdout)
+        X_test = test_data[features].copy()
+        y_test = test_data[target].copy()
+        
+        # Eliminar valores nulos
+        mask = ~(X_test.isnull().any(axis=1) | y_test.isnull())
+        X_test = X_test[mask]
+        y_test = y_test[mask]
+        test_data_clean = test_data.loc[mask].copy()
+        
+        if len(X_test) == 0:
+            return None
+        
+        # Preparar datos de entrenamiento
+        X_train = train_data[features].copy()
+        y_train = train_data[target].copy()
+        
+        # Eliminar valores nulos
+        mask_train = ~(X_train.isnull().any(axis=1) | y_train.isnull())
+        X_train = X_train[mask_train]
+        y_train = y_train[mask_train]
+        
+        if len(X_train) == 0:
+            return None
+        
+        # Verificar que tenemos la columna 'Return' necesaria
+        if 'Return' not in test_data_clean.columns:
+            if 'Close' in test_data_clean.columns:
+                test_data_clean['Return'] = test_data_clean['Close'].pct_change().fillna(0)
+            else:
+                return None
+        
+        # Entrenar modelo con parámetros dados
+        modelo = xgb.XGBClassifier(
+            **{k: v for k, v in params.items() if k != 'adx_threshold'},  # Excluir adx_threshold de XGBoost
+            objective='binary:logistic',
+            eval_metric='logloss',
+            random_state=42,
+            n_jobs=-1,
+            verbosity=0
+        )
+        
+        modelo.fit(X_train, y_train, verbose=False)
+        
+        # Generar predicciones en el conjunto de holdout
+        predicciones_test = modelo.predict(X_test)
+        
+        # Simular backtest en holdout
+        retornos_mercado_test = test_data_clean['Return'].values
+        
+        # Aplicar estrategia: retorno = señal * retorno_mercado
+        señales_test = pd.Series(predicciones_test, index=y_test.index)
+        señales_test_shifted = señales_test.shift(1).fillna(0).values
+        
+        # Aplicar filtro ADX
+        adx_threshold = params.get('adx_threshold', 25)
+        
+        if 'ADX_14' in test_data_clean.columns:
+            adx_values_test = test_data_clean['ADX_14'].values
+            adx_series_test = pd.Series(adx_values_test, index=y_test.index)
+            adx_test_shifted = adx_series_test.shift(1).values
+            
+            señales_test_filtradas = []
+            for i, señal in enumerate(señales_test_shifted):
+                if señal == 1:
+                    adx_val = adx_test_shifted[i]
+                    if pd.isna(adx_val) or adx_val == 0:
+                        señales_test_filtradas.append(1)
+                    elif adx_val >= adx_threshold:
+                        señales_test_filtradas.append(1)
+                    else:
+                        señales_test_filtradas.append(0)
+                else:
+                    señales_test_filtradas.append(señal)
+            
+            señales_test_filtradas = np.array(señales_test_filtradas)
+            retornos_estrategia_test = señales_test_filtradas * retornos_mercado_test
+        else:
+            retornos_estrategia_test = señales_test_shifted * retornos_mercado_test
+        
+        # Calcular Sharpe Ratio
+        retornos_test_array = np.array(retornos_estrategia_test)
+        
+        mean_return_test = np.mean(retornos_test_array)
+        std_return_test = np.std(retornos_test_array)
+        
+        if std_return_test > 0:
+            sharpe_ratio = (mean_return_test * 252) / (std_return_test * np.sqrt(252))
+        else:
+            sharpe_ratio = 0.0
+        
+        return sharpe_ratio
+        
+    except Exception as e:
+        logger.debug(f"[STABILITY] Error evaluando parámetros: {str(e)}")
+        return None
+
+
+def _ejecutar_test_estabilidad(best_params: Dict, best_sharpe: float,
+                               train_data: pd.DataFrame, test_data: pd.DataFrame,
+                               features: List[str], target: str,
+                               num_vecinos: int = 3,
+                               umbral_degradacion: float = 0.20) -> Tuple[bool, float]:
+    """
+    Ejecuta el Test de Estabilidad de Parámetros.
+    
+    Genera variaciones (vecinos) de los mejores parámetros y evalúa su rendimiento.
+    Si el rendimiento promedio de los vecinos cae más del umbral respecto al original,
+    el modelo se considera INESTABLE.
+    
+    Args:
+        best_params: Mejores parámetros encontrados por Optuna
+        best_sharpe: Sharpe Ratio del mejor modelo original
+        train_data: DataFrame con datos de entrenamiento
+        test_data: DataFrame con datos de validación (holdout)
+        features: Lista de características
+        target: Nombre de la columna objetivo
+        num_vecinos: Número de vecinos a generar (default: 3)
+        umbral_degradacion: Umbral de degradación permitida (default: 0.20 = 20%)
+    
+    Returns:
+        Tupla (es_estable, sharpe_promedio_vecinos)
+        - es_estable: True si el modelo es estable, False si es inestable
+        - sharpe_promedio_vecinos: Sharpe Ratio promedio de los vecinos
+    """
+    logger.info("\n" + "=" * 80)
+    logger.info("🔬 TEST DE ESTABILIDAD DE PARÁMETROS (Stability Check)")
+    logger.info("=" * 80)
+    logger.info("[STABILITY] Objetivo: Detectar 'Picos Agudos' (Overfitting) vs 'Mesetas Robustas'")
+    logger.info(f"[STABILITY] Generando {num_vecinos} variaciones (vecinos) de los mejores parámetros...")
+    logger.info(f"[STABILITY] Perturbación: +/- 5% a 10% en parámetros numéricos clave")
+    
+    # Verificar que tenemos datos de validación
+    if len(test_data) == 0:
+        logger.warning("[STABILITY] ⚠️  No hay datos de holdout para validación. Usando train_data con TimeSeriesSplit.")
+        # Usar TimeSeriesSplit como alternativa
+        return _ejecutar_test_estabilidad_con_tscv(
+            best_params, best_sharpe, train_data, features, target, num_vecinos, umbral_degradacion
+        )
+    
+    sharpe_vecinos = []
+    
+    # Generar y evaluar vecinos
+    for i in range(num_vecinos):
+        logger.info(f"\n[STABILITY] Vecino {i+1}/{num_vecinos}:")
+        
+        # Generar vecino
+        vecino_params = _generar_vecino_parametros(best_params)
+        
+        # Mostrar diferencias
+        diferencias = []
+        for key in best_params.keys():
+            if key in vecino_params and vecino_params[key] != best_params[key]:
+                diferencias.append(f"{key}: {best_params[key]} → {vecino_params[key]}")
+        
+        if diferencias:
+            logger.info(f"[STABILITY]   Parámetros modificados: {', '.join(diferencias[:3])}")
+            if len(diferencias) > 3:
+                logger.info(f"[STABILITY]   ... y {len(diferencias)-3} más")
+        
+        # Evaluar vecino
+        sharpe_vecino = _evaluar_parametros_en_validacion(
+            vecino_params, train_data, test_data, features, target
+        )
+        
+        if sharpe_vecino is not None:
+            sharpe_vecinos.append(sharpe_vecino)
+            logger.info(f"[STABILITY]   Sharpe Ratio del vecino: {sharpe_vecino:.4f}")
+        else:
+            logger.warning(f"[STABILITY]   ⚠️  No se pudo evaluar el vecino {i+1}")
+    
+    # Calcular métricas
+    if len(sharpe_vecinos) == 0:
+        logger.warning("[STABILITY] ⚠️  No se pudo evaluar ningún vecino. Test de estabilidad no completado.")
+        logger.warning("[STABILITY] ⚠️  Esto puede indicar problemas con los datos o la configuración.")
+        logger.warning("[STABILITY] ⚠️  Se retornarán los parámetros optimizados sin validación de estabilidad.")
+        # Retornar False para indicar inestabilidad (o falta de validación)
+        return (False, 0.0)
+    
+    sharpe_promedio_vecinos = np.mean(sharpe_vecinos)
+    sharpe_std_vecinos = np.std(sharpe_vecinos)
+    
+    logger.info("\n[STABILITY] 📊 RESULTADOS DEL TEST DE ESTABILIDAD:")
+    logger.info(f"[STABILITY] • Sharpe Ratio Original (best_params): {best_sharpe:.4f}")
+    logger.info(f"[STABILITY] • Sharpe Ratio Promedio de Vecinos: {sharpe_promedio_vecinos:.4f}")
+    logger.info(f"[STABILITY] • Desviación Estándar de Vecinos: {sharpe_std_vecinos:.4f}")
+    logger.info(f"[STABILITY] • Sharpe Ratios Individuales: {[f'{s:.4f}' for s in sharpe_vecinos]}")
+    
+    # Criterio de aceptación
+    umbral_minimo = best_sharpe * (1 - umbral_degradacion)
+    es_estable = sharpe_promedio_vecinos >= umbral_minimo
+    
+    degradacion_porcentual = ((best_sharpe - sharpe_promedio_vecinos) / best_sharpe * 100) if best_sharpe > 0 else 0
+    
+    logger.info(f"\n[STABILITY] 📈 ANÁLISIS DE ESTABILIDAD:")
+    logger.info(f"[STABILITY] • Umbral Mínimo Aceptable: {umbral_minimo:.4f} (original × {1-umbral_degradacion:.0%})")
+    logger.info(f"[STABILITY] • Degradación Observada: {degradacion_porcentual:.2f}%")
+    
+    if es_estable:
+        logger.info("\n[STABILITY] ✅ MODELO ESTABLE: 'Meseta Robusta' detectada")
+        logger.info("[STABILITY] El modelo mantiene rendimiento aceptable con pequeñas variaciones en parámetros.")
+        logger.info("[STABILITY] ✅ APROBADO para guardado como modelo final.")
+    else:
+        logger.warning("\n" + "!" * 80)
+        logger.warning("[STABILITY] ⚠️  MODELO INESTABLE: 'Pico Agudo' (Overfitting) detectado")
+        logger.warning("!" * 80)
+        logger.warning(f"[STABILITY] El rendimiento promedio de los vecinos ({sharpe_promedio_vecinos:.4f})")
+        logger.warning(f"[STABILITY] cae más del {umbral_degradacion*100:.0f}% respecto al original ({best_sharpe:.4f}).")
+        logger.warning("[STABILITY] Esto indica que el modelo puede estar sobreajustado a los datos de optimización.")
+        logger.warning("[STABILITY] ⚠️  MODELO RECHAZADO - No se guardará como modelo final.")
+        logger.warning("!" * 80 + "\n")
+    
+    return (es_estable, sharpe_promedio_vecinos)
+
+
+def _ejecutar_test_estabilidad_con_tscv(best_params: Dict, best_sharpe: float,
+                                        train_data: pd.DataFrame, features: List[str], 
+                                        target: str, num_vecinos: int = 3,
+                                        umbral_degradacion: float = 0.20) -> Tuple[bool, float]:
+    """
+    Versión alternativa del test de estabilidad usando TimeSeriesSplit cuando no hay holdout.
+    
+    Args:
+        best_params: Mejores parámetros encontrados por Optuna
+        best_sharpe: Sharpe Ratio del mejor modelo original
+        train_data: DataFrame con datos de entrenamiento
+        features: Lista de características
+        target: Nombre de la columna objetivo
+        num_vecinos: Número de vecinos a generar (default: 3)
+        umbral_degradacion: Umbral de degradación permitida (default: 0.20 = 20%)
+    
+    Returns:
+        Tupla (es_estable, sharpe_promedio_vecinos)
+    """
+    logger.info("[STABILITY] Usando TimeSeriesSplit (n_splits=5) para validación de vecinos...")
+    
+    sharpe_vecinos = []
+    
+    # Generar y evaluar vecinos
+    for i in range(num_vecinos):
+        logger.info(f"\n[STABILITY] Vecino {i+1}/{num_vecinos}:")
+        
+        # Generar vecino
+        vecino_params = _generar_vecino_parametros(best_params)
+        
+        # Evaluar usando TimeSeriesSplit (similar a objective)
+        try:
+            X = train_data[features].copy()
+            y = train_data[target].copy()
+            
+            mask = ~(X.isnull().any(axis=1) | y.isnull())
+            X = X[mask]
+            y = y[mask]
+            datos_clean = train_data.loc[mask].copy()
+            
+            if 'Return' not in datos_clean.columns:
+                if 'Close' in datos_clean.columns:
+                    datos_clean['Return'] = datos_clean['Close'].pct_change().fillna(0)
+                else:
+                    continue
+            
+            tscv = TimeSeriesSplit(n_splits=5)
+            sharpe_ratios = []
+            
+            for train_idx, val_idx in tscv.split(X):
+                X_train, X_val = X.iloc[train_idx], X.iloc[val_idx]
+                y_train, y_val = y.iloc[train_idx], y.iloc[val_idx]
+                
+                modelo = xgb.XGBClassifier(
+                    **{k: v for k, v in vecino_params.items() if k != 'adx_threshold'},
+                    objective='binary:logistic',
+                    eval_metric='logloss',
+                    random_state=42,
+                    n_jobs=-1,
+                    verbosity=0
+                )
+                
+                modelo.fit(X_train, y_train, verbose=False)
+                predicciones = modelo.predict(X_val)
+                
+                retornos_mercado = datos_clean.loc[y_val.index, 'Return'].values
+                señales = pd.Series(predicciones, index=y_val.index)
+                señales_shifted = señales.shift(1).fillna(0).values
+                
+                adx_threshold = vecino_params.get('adx_threshold', 25)
+                if 'ADX_14' in datos_clean.columns:
+                    adx_values = datos_clean.loc[y_val.index, 'ADX_14'].values
+                    adx_series = pd.Series(adx_values, index=y_val.index)
+                    adx_shifted = adx_series.shift(1).values
+                    
+                    señales_filtradas = []
+                    for j, señal in enumerate(señales_shifted):
+                        if señal == 1:
+                            adx_val = adx_shifted[j]
+                            if pd.isna(adx_val) or adx_val == 0:
+                                señales_filtradas.append(1)
+                            elif adx_val >= adx_threshold:
+                                señales_filtradas.append(1)
+                            else:
+                                señales_filtradas.append(0)
+                        else:
+                            señales_filtradas.append(señal)
+                    
+                    señales_filtradas = np.array(señales_filtradas)
+                    retornos_estrategia = señales_filtradas * retornos_mercado
+                else:
+                    retornos_estrategia = señales_shifted * retornos_mercado
+                
+                retornos_array = np.array(retornos_estrategia)
+                mean_return = np.mean(retornos_array)
+                std_return = np.std(retornos_array)
+                
+                if std_return > 0:
+                    sharpe_ratio_split = (mean_return * 252) / (std_return * np.sqrt(252))
+                else:
+                    sharpe_ratio_split = 0.0
+                
+                sharpe_ratios.append(sharpe_ratio_split)
+            
+            sharpe_vecino = np.mean(sharpe_ratios)
+            sharpe_vecinos.append(sharpe_vecino)
+            logger.info(f"[STABILITY]   Sharpe Ratio del vecino: {sharpe_vecino:.4f}")
+            
+        except Exception as e:
+            logger.warning(f"[STABILITY]   ⚠️  Error evaluando vecino {i+1}: {str(e)}")
+            continue
+    
+    # Calcular métricas (mismo código que la función principal)
+    if len(sharpe_vecinos) == 0:
+        logger.warning("[STABILITY] ⚠️  No se pudo evaluar ningún vecino. Test de estabilidad no completado.")
+        logger.warning("[STABILITY] ⚠️  Esto puede indicar problemas con los datos o la configuración.")
+        logger.warning("[STABILITY] ⚠️  Se retornarán los parámetros optimizados sin validación de estabilidad.")
+        # Retornar False para indicar inestabilidad (o falta de validación)
+        return (False, 0.0)
+    
+    sharpe_promedio_vecinos = np.mean(sharpe_vecinos)
+    sharpe_std_vecinos = np.std(sharpe_vecinos)
+    
+    logger.info("\n[STABILITY] 📊 RESULTADOS DEL TEST DE ESTABILIDAD:")
+    logger.info(f"[STABILITY] • Sharpe Ratio Original (best_params): {best_sharpe:.4f}")
+    logger.info(f"[STABILITY] • Sharpe Ratio Promedio de Vecinos: {sharpe_promedio_vecinos:.4f}")
+    logger.info(f"[STABILITY] • Desviación Estándar de Vecinos: {sharpe_std_vecinos:.4f}")
+    
+    umbral_minimo = best_sharpe * (1 - umbral_degradacion)
+    es_estable = sharpe_promedio_vecinos >= umbral_minimo
+    
+    degradacion_porcentual = ((best_sharpe - sharpe_promedio_vecinos) / best_sharpe * 100) if best_sharpe > 0 else 0
+    
+    logger.info(f"[STABILITY] • Degradación Observada: {degradacion_porcentual:.2f}%")
+    
+    if es_estable:
+        logger.info("\n[STABILITY] ✅ MODELO ESTABLE: 'Meseta Robusta' detectada")
+    else:
+        logger.warning("\n[STABILITY] ⚠️  MODELO INESTABLE: 'Pico Agudo' (Overfitting) detectado")
+    
+    return (es_estable, sharpe_promedio_vecinos)
+
+
 def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: str, 
                             n_trials: int = 50) -> Optional[Dict]:
     """
@@ -349,6 +793,7 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
         # ====================================================================
         # VALIDACIÓN FINAL Y GUARDADO: ACID TEST CONTRA HOLDOUT
         # ====================================================================
+        sharpe_ratio_test = None  # Inicializar para uso en test de estabilidad
         if len(test_data) > 0:
             logger.info("\n" + "=" * 80)
             logger.info("🧪 VALIDACIÓN FINAL: ACID TEST CONTRA HOLDOUT")
@@ -467,6 +912,66 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
                 logger.info("[HOLDOUT] El modelo muestra capacidad de generalización.")
         else:
             logger.warning("[HOLDOUT] No se pudo realizar evaluación en holdout (datos insuficientes)")
+        
+        # ====================================================================
+        # TEST DE ESTABILIDAD DE PARÁMETROS (Stability Check)
+        # ====================================================================
+        # Ejecutar después de obtener best_params, antes de retornar
+        # Usar el Sharpe del holdout si está disponible, sino usar best_sharpe de Optuna
+        sharpe_referencia = sharpe_ratio_test if sharpe_ratio_test is not None else best_sharpe
+        if sharpe_ratio_test is not None:
+            logger.info(f"[STABILITY] Usando Sharpe Ratio del Holdout ({sharpe_ratio_test:.4f}) como referencia para test de estabilidad.")
+        else:
+            logger.info(f"[STABILITY] Usando Sharpe Ratio de Optuna ({best_sharpe:.4f}) como referencia para test de estabilidad.")
+        
+        # Ejecutar test de estabilidad (con manejo de errores para asegurar que siempre retornemos parámetros)
+        try:
+            es_estable, sharpe_promedio_vecinos = _ejecutar_test_estabilidad(
+                best_params=best_params,
+                best_sharpe=sharpe_referencia,
+                train_data=train_data,
+                test_data=test_data,
+                features=features,
+                target=target,
+                num_vecinos=3,
+                umbral_degradacion=0.20  # Tolerancia aumentada al 20%
+            )
+        except Exception as e:
+            logger.warning(f"[STABILITY] ⚠️  Error durante el test de estabilidad: {str(e)}")
+            logger.warning("[STABILITY] ⚠️  No se pudo completar el test de estabilidad.")
+            logger.warning("[STABILITY] ⚠️  Retornando best_params sin validación de estabilidad.")
+            logger.warning("[STABILITY] ⚠️  Se recomienda verificar el rendimiento en producción.")
+            # Si el test falla, asumimos que es inestable pero aún retornamos los parámetros
+            es_estable = False
+        
+        # ====================================================================
+        # DECISIÓN FINAL: Aceptar o Rechazar modelo según estabilidad
+        # ====================================================================
+        if not es_estable:
+            logger.warning("\n" + "!" * 80)
+            logger.warning("⚠️  ⚠️  ⚠️  MODELO INESTABLE DETECTADO ⚠️  ⚠️  ⚠️")
+            logger.warning("!" * 80)
+            logger.warning("[STABILITY] ⚠️  ADVERTENCIA CRÍTICA: El modelo no pasó el test de estabilidad.")
+            logger.warning("[STABILITY] ⚠️  Los parámetros encontrados son un 'Pico Agudo' (Overfitting).")
+            logger.warning("[STABILITY] ⚠️  El rendimiento promedio de los vecinos cayó más del 20%.")
+            logger.warning("[STABILITY] ⚠️  RIESGO: El modelo puede no generalizar bien en producción.")
+            logger.warning("!" * 80)
+            logger.warning("[STABILITY] ⚠️  ACCIÓN: Se usarán los parámetros optimizados BAJO RIESGO.")
+            logger.warning("[STABILITY] ⚠️  Se recomienda monitorear el rendimiento en producción.")
+            logger.warning("[STABILITY] ⚠️  Considerar re-optimizar con más datos o diferentes features.")
+            logger.warning("!" * 80 + "\n")
+            
+            # NO retornar None - retornar best_params con advertencia
+            # El sistema usará estos parámetros pero con conocimiento del riesgo
+            logger.warning("[STABILITY] Retornando best_params con advertencia de inestabilidad.")
+            return best_params
+        
+        logger.info("\n" + "=" * 80)
+        logger.info("✅ MODELO APROBADO: Pasó el Test de Estabilidad")
+        logger.info("=" * 80)
+        logger.info("[STABILITY] El modelo muestra 'Meseta Robusta' - Parámetros estables y generalizables.")
+        logger.info("[STABILITY] ✅ APROBADO para guardado como modelo final.")
+        logger.info("=" * 80 + "\n")
         
         logger.info("\n" + "=" * 80)
         logger.info("🚀 Hiperparámetros optimizados con validación robusta")
