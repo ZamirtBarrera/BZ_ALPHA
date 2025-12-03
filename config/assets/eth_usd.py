@@ -96,3 +96,4 @@ COSTOS_TRANSACCION = 0.001  # 0.1%
 # Rendimiento validado: +133.86% | Sharpe: 0.393 | Max DD: -70.54%
 TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
 
+

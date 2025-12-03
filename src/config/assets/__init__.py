@@ -6,3 +6,4 @@ Configuraciones específicas para cada activo soportado.
 __all__ = []
 
 
+

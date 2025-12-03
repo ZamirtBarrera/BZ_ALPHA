@@ -449,3 +449,4 @@ Si un modelo falla estos criterios, se marca como "FALLIDO" pero se guarda para 
 **Documentación Técnica v1.0**  
 *Última actualización: 2025-01-XX*
 
+

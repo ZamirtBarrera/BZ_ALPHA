@@ -347,3 +347,4 @@ Un nuevo activo puede ser agregado si:
 *Última actualización: 2025-01-XX*  
 *Portafolio: Elite 10 Activos Activos*
 
+
