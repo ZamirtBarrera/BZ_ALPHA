@@ -43,6 +43,7 @@ class AlpacaConnection:
         self.paper = paper
         self.trading_client = None
         self.crypto_data_client = None
+        self.stock_data_client = None
         self.conectado = False
         
         logger.info("[ALPACA] Inicializando conexión con Alpaca Markets (alpaca-py)...")
@@ -75,7 +76,7 @@ class AlpacaConnection:
             # Importar librerías de Alpaca (alpaca-py)
             try:
                 from alpaca.trading.client import TradingClient
-                from alpaca.data.historical import CryptoHistoricalDataClient
+                from alpaca.data.historical import CryptoHistoricalDataClient, StockHistoricalDataClient
             except ImportError as e:
                 logger.error("[ALPACA] ❌ La librería 'alpaca-py' no está instalada")
                 logger.error(f"[ALPACA] Error: {str(e)}")
@@ -90,9 +91,10 @@ class AlpacaConnection:
                 paper=self.paper
             )
             
-            # Crear cliente de datos históricos para crypto
+            # Crear clientes de datos históricos para crypto y stocks
             # El cliente de datos no necesita el parámetro paper
             self.crypto_data_client = CryptoHistoricalDataClient()
+            self.stock_data_client = StockHistoricalDataClient(api_key=api_key, secret_key=api_secret)
             
             # Verificar que la conexión funciona obteniendo información de la cuenta
             cuenta = self.trading_client.get_account()
@@ -125,15 +127,33 @@ class AlpacaConnection:
         """
         return self.conectado and self.trading_client is not None
     
-    def obtener_ultimo_precio(self, ticker: str) -> Optional[float]:
+    def _es_crypto(self, ticker: str) -> bool:
         """
-        Obtiene el precio más reciente para un ticker de criptomoneda.
+        Detecta si un símbolo es de criptomoneda o de acción.
         
-        En alpaca-py, usamos CryptoHistoricalDataClient para obtener datos de mercado.
-        Este método obtiene la última barra (bar) de precio disponible.
+        Lógica de detección:
+        - Si contiene '/' (ej: BTC/USD) -> Crypto
+        - Si contiene '-' (ej: BTC-USD, ETH-USD) -> Crypto
+        - Si NO contiene '/' ni '-' (ej: AAPL, TSLA) -> Stock
         
         Args:
-            ticker: Símbolo del activo (ej: 'BTC-USD', 'ETH-USD')
+            ticker: Símbolo del activo
+        
+        Returns:
+            True si es crypto, False si es stock
+        """
+        return '/' in ticker or '-' in ticker
+    
+    def obtener_ultimo_precio(self, ticker: str) -> Optional[float]:
+        """
+        Obtiene el precio más reciente para un ticker (crypto o stock).
+        
+        Detecta automáticamente el tipo de activo y usa el cliente apropiado:
+        - Crypto (BTC/USD, ETH/USD): CryptoHistoricalDataClient
+        - Stocks (AAPL, TSLA): StockHistoricalDataClient
+        
+        Args:
+            ticker: Símbolo del activo (ej: 'BTC/USD', 'ETH/USD', 'AAPL', 'TSLA')
         
         Returns:
             Precio actual como float, o None si hay error
@@ -141,31 +161,63 @@ class AlpacaConnection:
         try:
             logger.info(f"[PRECIO] Obteniendo precio actual de {ticker} desde Alpaca...")
             
-            # Importar las clases necesarias para la request
-            from alpaca.data.requests import CryptoLatestBarRequest
+            # Detectar tipo de activo
+            es_crypto = self._es_crypto(ticker)
             
-            # Convertir ticker al formato de Alpaca (sin guiones para algunos casos)
-            # Ejemplo: BTC-USD se mantiene como BTC/USD en Alpaca crypto
-            ticker_alpaca = ticker.replace('-', '/')
-            
-            # Crear request para obtener la última barra
-            request_params = CryptoLatestBarRequest(symbol_or_symbols=ticker_alpaca)
-            
-            # Obtener la última barra
-            latest_bars = self.crypto_data_client.get_crypto_latest_bar(request_params)
-            
-            # Extraer el precio de cierre de la barra
-            if ticker_alpaca in latest_bars:
-                bar = latest_bars[ticker_alpaca]
-                precio = float(bar.close)
-                timestamp = bar.timestamp
+            if es_crypto:
+                # Procesar crypto
+                from alpaca.data.requests import CryptoLatestBarRequest
                 
-                logger.info(f"[PRECIO] ✅ Precio actual de {ticker}: ${precio:,.2f}")
-                logger.debug(f"[PRECIO] Timestamp: {timestamp}")
-                return precio
+                # Convertir ticker al formato de Alpaca (BTC-USD -> BTC/USD)
+                # Si ya tiene /, mantenerlo; si tiene -, convertirlo
+                if '/' in ticker:
+                    ticker_alpaca = ticker
+                else:
+                    ticker_alpaca = ticker.replace('-', '/')
+                
+                # Crear request para obtener la última barra
+                request_params = CryptoLatestBarRequest(symbol_or_symbols=ticker_alpaca)
+                
+                # Obtener la última barra
+                latest_bars = self.crypto_data_client.get_crypto_latest_bar(request_params)
+                
+                # Extraer el precio de cierre de la barra
+                if ticker_alpaca in latest_bars:
+                    bar = latest_bars[ticker_alpaca]
+                    precio = float(bar.close)
+                    timestamp = bar.timestamp
+                    
+                    logger.info(f"[PRECIO] ✅ Precio actual de {ticker}: ${precio:,.2f}")
+                    logger.debug(f"[PRECIO] Timestamp: {timestamp}")
+                    return precio
+                else:
+                    logger.error(f"[PRECIO] ❌ No se encontraron datos para {ticker}")
+                    return None
             else:
-                logger.error(f"[PRECIO] ❌ No se encontraron datos para {ticker}")
-                return None
+                # Procesar stock
+                from alpaca.data.requests import StockLatestBarRequest
+                
+                # Para stocks, el símbolo se usa directamente (AAPL, TSLA, etc.)
+                ticker_alpaca = ticker.upper()
+                
+                # Crear request para obtener la última barra
+                request_params = StockLatestBarRequest(symbol_or_symbols=ticker_alpaca)
+                
+                # Obtener la última barra
+                latest_bars = self.stock_data_client.get_stock_latest_bar(request_params)
+                
+                # Extraer el precio de cierre de la barra
+                if ticker_alpaca in latest_bars:
+                    bar = latest_bars[ticker_alpaca]
+                    precio = float(bar.close)
+                    timestamp = bar.timestamp
+                    
+                    logger.info(f"[PRECIO] ✅ Precio actual de {ticker}: ${precio:,.2f}")
+                    logger.debug(f"[PRECIO] Timestamp: {timestamp}")
+                    return precio
+                else:
+                    logger.error(f"[PRECIO] ❌ No se encontraron datos para {ticker}")
+                    return None
             
         except Exception as e:
             # Si falla Alpaca, intentar con yfinance como fallback
@@ -302,21 +354,33 @@ class AlpacaConnection:
             from alpaca.trading.requests import MarketOrderRequest
             from alpaca.trading.enums import OrderSide, TimeInForce
             
-            # Convertir ticker al formato de Alpaca (sin guiones)
-            # BTC-USD -> BTCUSD
-            ticker_alpaca = ticker.replace('-', '')
+            # Detectar tipo de activo para determinar TimeInForce
+            es_crypto = self._es_crypto(ticker)
+            
+            # Convertir ticker al formato de Alpaca
+            if es_crypto:
+                # Crypto: BTC-USD -> BTCUSD (sin guiones)
+                ticker_alpaca = ticker.replace('-', '').replace('/', '')
+            else:
+                # Stock: AAPL -> AAPL (directo, en mayúsculas)
+                ticker_alpaca = ticker.upper()
             
             # Convertir string de lado a enum
             side_enum = OrderSide.BUY if lado.lower() == 'buy' else OrderSide.SELL
             
-            logger.info(f"[ALPACA] Enviando orden de {lado.upper()}: {cantidad} de {ticker}")
+            # FIX: Para stocks, usar DAY en lugar de GTC (Alpaca rechaza órdenes fraccionarias con GTC)
+            # Para crypto, mantener GTC
+            time_in_force = TimeInForce.DAY if not es_crypto else TimeInForce.GTC
+            
+            logger.info(f"[ALPACA] Enviando orden de {lado.upper()}: {cantidad} de {ticker} ({'Stock' if not es_crypto else 'Crypto'})")
+            logger.debug(f"[ALPACA] TimeInForce: {time_in_force}")
             
             # Crear objeto de request para orden de mercado
             market_order_data = MarketOrderRequest(
                 symbol=ticker_alpaca,
                 qty=cantidad,
                 side=side_enum,
-                time_in_force=TimeInForce.GTC
+                time_in_force=time_in_force
             )
             
             # Enviar orden
@@ -378,10 +442,12 @@ class AlpacaConnection:
         """
         Obtiene datos históricos de precios (barras OHLCV).
         
-        En alpaca-py, usamos crypto_data_client.get_crypto_bars()
+        Detecta automáticamente el tipo de activo y usa el cliente apropiado:
+        - Crypto (BTC/USD, ETH/USD): CryptoHistoricalDataClient
+        - Stocks (AAPL, TSLA): StockHistoricalDataClient
         
         Args:
-            ticker: Símbolo del activo (ej: 'BTC-USD')
+            ticker: Símbolo del activo (ej: 'BTC/USD', 'ETH/USD', 'AAPL', 'TSLA')
             dias: Número de días de historia a obtener
         
         Returns:
@@ -392,28 +458,56 @@ class AlpacaConnection:
                 logger.error("[ALPACA] No hay conexión activa con Alpaca")
                 return None
             
-            # Importar clases necesarias
-            from alpaca.data.requests import CryptoBarsRequest
-            from alpaca.data.timeframe import TimeFrame
+            # Detectar tipo de activo
+            es_crypto = self._es_crypto(ticker)
             
-            ticker_alpaca = ticker.replace('-', '/')
+            # Importar clases necesarias
+            from alpaca.data.timeframe import TimeFrame
             
             # Calcular fecha de inicio
             fecha_fin = datetime.now()
             fecha_inicio = fecha_fin - timedelta(days=dias)
             
-            logger.debug(f"[ALPACA] Obteniendo {dias} días de historia para {ticker}...")
+            logger.debug(f"[ALPACA] Obteniendo {dias} días de historia para {ticker} ({'Crypto' if es_crypto else 'Stock'})...")
             
-            # Crear request para barras históricas
-            request_params = CryptoBarsRequest(
-                symbol_or_symbols=ticker_alpaca,
-                timeframe=TimeFrame.Day,
-                start=fecha_inicio,
-                end=fecha_fin
-            )
-            
-            # Obtener barras históricas
-            barras_dict = self.crypto_data_client.get_crypto_bars(request_params)
+            if es_crypto:
+                # Procesar crypto
+                from alpaca.data.requests import CryptoBarsRequest
+                
+                # Convertir ticker al formato de Alpaca (BTC-USD -> BTC/USD)
+                # Si ya tiene /, mantenerlo; si tiene -, convertirlo
+                if '/' in ticker:
+                    ticker_alpaca = ticker
+                else:
+                    ticker_alpaca = ticker.replace('-', '/')
+                
+                # Crear request para barras históricas
+                request_params = CryptoBarsRequest(
+                    symbol_or_symbols=ticker_alpaca,
+                    timeframe=TimeFrame.Day,
+                    start=fecha_inicio,
+                    end=fecha_fin
+                )
+                
+                # Obtener barras históricas
+                barras_dict = self.crypto_data_client.get_crypto_bars(request_params)
+            else:
+                # Procesar stock
+                from alpaca.data.requests import StockBarsRequest
+                
+                # Para stocks, el símbolo se usa directamente (AAPL, TSLA, etc.)
+                ticker_alpaca = ticker.upper()
+                
+                # Crear request para barras históricas
+                request_params = StockBarsRequest(
+                    symbol_or_symbols=ticker_alpaca,
+                    timeframe=TimeFrame.Day,
+                    start=fecha_inicio,
+                    end=fecha_fin
+                )
+                
+                # Obtener barras históricas
+                barras_dict = self.stock_data_client.get_stock_bars(request_params)
             
             # Convertir a DataFrame
             barras = barras_dict.df
@@ -500,22 +594,47 @@ class AlpacaConnection:
                 logger.error("[ALPACA] No hay conexión activa con Alpaca")
                 return None
             
+            # Detectar tipo de activo
+            es_crypto = self._es_crypto(ticker)
+            
             # Importar clases necesarias
-            from alpaca.trading.requests import StopOrderRequest
+            from alpaca.trading.requests import StopOrderRequest, StopLimitOrderRequest
             from alpaca.trading.enums import OrderSide, TimeInForce
             
-            ticker_alpaca = ticker.replace('-', '')
+            # Convertir ticker al formato de Alpaca
+            if es_crypto:
+                # Crypto: BTC-USD -> BTCUSD (sin guiones ni slashes)
+                ticker_alpaca = ticker.replace('-', '').replace('/', '')
+            else:
+                # Stock: AAPL -> AAPL (directo, en mayúsculas)
+                ticker_alpaca = ticker.upper()
             
-            logger.info(f"[ALPACA] Creando orden Stop Loss para {ticker}: {cantidad} @ ${precio_stop:.2f}")
+            logger.info(f"[ALPACA] Creando orden Stop Loss para {ticker}: {cantidad} @ ${precio_stop:.2f} ({'Crypto' if es_crypto else 'Stock'})")
             
-            # Crear orden de Stop Loss
-            stop_order_data = StopOrderRequest(
-                symbol=ticker_alpaca,
-                qty=cantidad,
-                side=OrderSide.SELL,  # Stop Loss siempre es venta
-                stop_price=precio_stop,
-                time_in_force=TimeInForce.GTC  # Good Till Canceled
-            )
+            # FIX: Alpaca rechaza OrderType.STOP para Criptomonedas
+            # Para crypto, usar STOP_LIMIT con limit_price 1% por debajo del stop_price
+            if es_crypto:
+                # Calcular limit_price como 1% por debajo del stop_price
+                limit_price = precio_stop * 0.99
+                logger.debug(f"[ALPACA] Crypto detectado: usando STOP_LIMIT con limit_price ${limit_price:.2f} (1% por debajo de stop)")
+                
+                stop_order_data = StopLimitOrderRequest(
+                    symbol=ticker_alpaca,
+                    qty=cantidad,
+                    side=OrderSide.SELL,  # Stop Loss siempre es venta
+                    stop_price=precio_stop,
+                    limit_price=limit_price,
+                    time_in_force=TimeInForce.GTC  # Good Till Canceled
+                )
+            else:
+                # Para stocks, usar STOP normal
+                stop_order_data = StopOrderRequest(
+                    symbol=ticker_alpaca,
+                    qty=cantidad,
+                    side=OrderSide.SELL,  # Stop Loss siempre es venta
+                    stop_price=precio_stop,
+                    time_in_force=TimeInForce.GTC  # Good Till Canceled
+                )
             
             # Enviar orden
             orden = self.trading_client.submit_order(order_data=stop_order_data)
@@ -523,8 +642,10 @@ class AlpacaConnection:
             logger.info(f"[ALPACA] ✅ Orden Stop Loss creada exitosamente")
             logger.info(f"[ALPACA] ID de orden: {orden.id}")
             logger.info(f"[ALPACA] Precio Stop: ${precio_stop:.2f}")
+            if es_crypto:
+                logger.info(f"[ALPACA] Precio Limit: ${limit_price:.2f}")
             
-            return {
+            result = {
                 'order_id': str(orden.id),
                 'status': orden.status.value if hasattr(orden.status, 'value') else str(orden.status),
                 'symbol': orden.symbol,
@@ -532,6 +653,12 @@ class AlpacaConnection:
                 'stop_price': float(orden.stop_price) if orden.stop_price else None,
                 'created_at': orden.created_at
             }
+            
+            # Agregar limit_price si es crypto (STOP_LIMIT)
+            if es_crypto:
+                result['limit_price'] = float(limit_price)
+            
+            return result
             
         except Exception as e:
             logger.error(f"[ALPACA] ❌ Error creando orden Stop Loss: {str(e)}")

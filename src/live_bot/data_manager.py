@@ -32,9 +32,42 @@ def obtener_datos_alpaca(alpaca: AlpacaConnection, ticker: str, dias: int = 365)
         logger.info(f"[DATA] Obteniendo últimos {dias} días de datos de Alpaca para {ticker}...")
         logger.info(f"[DATA] Esto garantiza que indicadores largos (SMA_200, etc.) se calculen correctamente")
         
+        # Intentar obtener datos
         barras = alpaca.obtener_barras_historicas(ticker, dias=dias)
         
-        if barras is None or barras.empty:
+        # FIX: Si falla la descarga de un par Crypto (ej. BNB/USD), intentar automáticamente con USDT (ej. BNB/USDT)
+        if (barras is None or barras.empty) and ('/' in ticker or '-' in ticker):
+            # Es un par crypto, intentar con USDT como fallback
+            ticker_original = ticker
+            ticker_fallback = None
+            
+            # Detectar formato y crear fallback USDT
+            if '/' in ticker:
+                # Formato: BNB/USD -> BNB/USDT
+                base = ticker.split('/')[0]
+                ticker_fallback = f"{base}/USDT"
+            elif '-' in ticker:
+                # Formato: BNB-USD -> BNB-USDT
+                base = ticker.split('-')[0]
+                ticker_fallback = f"{base}-USDT"
+            
+            if ticker_fallback:
+                logger.warning(f"[DATA] ⚠️ No se obtuvieron datos para {ticker_original}")
+                logger.info(f"[DATA] Intentando fallback con {ticker_fallback}...")
+                
+                barras = alpaca.obtener_barras_historicas(ticker_fallback, dias=dias)
+                
+                if barras is not None and not barras.empty:
+                    logger.info(f"[DATA] ✅ Datos obtenidos exitosamente con fallback {ticker_fallback}")
+                    ticker = ticker_fallback  # Actualizar ticker para el resto del procesamiento
+                else:
+                    logger.error(f"[DATA] ❌ No se obtuvieron datos de Alpaca para {ticker_original} ni para {ticker_fallback}")
+                    return None
+            else:
+                logger.error(f"[DATA] ❌ No se obtuvieron datos de Alpaca para {ticker}")
+                return None
+        elif barras is None or barras.empty:
+            # No es crypto o ya intentamos fallback, lanzar error
             logger.error(f"[DATA] ❌ No se obtuvieron datos de Alpaca para {ticker}")
             return None
         

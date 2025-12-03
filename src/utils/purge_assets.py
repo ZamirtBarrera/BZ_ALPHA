@@ -244,6 +244,70 @@ def purge_charts(assets: List[str], base_path: str) -> Tuple[int, List[str]]:
     return len(deleted), deleted
 
 
+def purge_csv_files(assets: List[str], base_path: str) -> Tuple[int, List[str]]:
+    """
+    Elimina archivos CSV de activos en data/ y en la raíz del proyecto.
+    
+    Busca archivos CSV que contengan los nombres de los activos descartados:
+    ['PLTR', 'AMZN', 'COIN', 'XRP', 'META', 'GOOGL', 'MSFT', 'NFLX', 'AMD', 'ADA']
+    
+    Args:
+        assets: Lista de nombres de activos a purgar
+        base_path: Ruta base del proyecto
+    
+    Returns:
+        Tupla (número de archivos eliminados, lista de archivos eliminados)
+    """
+    print("\n📄 Purgando archivos CSV en data/ y raíz del proyecto...")
+    deleted = []
+    
+    # Lista de tickers a buscar (en mayúsculas)
+    tickers_to_purge = ['PLTR', 'AMZN', 'COIN', 'XRP', 'META', 'GOOGL', 'MSFT', 'NFLX', 'AMD', 'ADA']
+    
+    # Buscar en data/
+    data_dir = os.path.join(base_path, "data")
+    if os.path.exists(data_dir):
+        print(f"  🔍 Buscando CSV en {data_dir}...")
+        for ticker in tickers_to_purge:
+            # Buscar archivos que contengan el ticker (ej: PLTR_data.csv, XRP-USD_data.csv, etc.)
+            patterns = [
+                os.path.join(data_dir, f"{ticker}_*.csv"),
+                os.path.join(data_dir, f"{ticker}-*.csv"),
+                os.path.join(data_dir, f"*{ticker}*.csv")
+            ]
+            
+            for pattern in patterns:
+                csv_files = glob.glob(pattern)
+                for csv_file in csv_files:
+                    if delete_file_safe(csv_file):
+                        deleted.append(csv_file)
+                        print(f"  ✅ Eliminado: {csv_file}")
+    else:
+        print(f"  ℹ️  Directorio 'data/' no existe.")
+    
+    # Buscar en la raíz del proyecto
+    print(f"  🔍 Buscando CSV en raíz del proyecto ({base_path})...")
+    for ticker in tickers_to_purge:
+        # Buscar archivos que contengan el ticker en la raíz
+        patterns = [
+            os.path.join(base_path, f"{ticker}_*.csv"),
+            os.path.join(base_path, f"{ticker}-*.csv"),
+            os.path.join(base_path, f"*{ticker}*.csv")
+        ]
+        
+        for pattern in patterns:
+            csv_files = glob.glob(pattern)
+            for csv_file in csv_files:
+                if delete_file_safe(csv_file):
+                    deleted.append(csv_file)
+                    print(f"  ✅ Eliminado: {csv_file}")
+    
+    if not deleted:
+        print("  ℹ️  No se encontraron archivos CSV para eliminar.")
+    
+    return len(deleted), deleted
+
+
 def main():
     """
     Función principal que ejecuta la purga de activos.
@@ -264,6 +328,7 @@ def main():
     print("  • Modelos .joblib en models/")
     print("  • Reportes .csv en reports/")
     print("  • Gráficos .png en charts/")
+    print("  • Archivos CSV en data/ y raíz del proyecto")
     print("=" * 80)
     
     # Obtener ruta base del proyecto
@@ -293,6 +358,11 @@ def main():
     
     # 4. Purgar gráficos
     count, files = purge_charts(ASSETS_TO_PURGE, str(base_path))
+    total_deleted += count
+    all_deleted_files.extend(files)
+    
+    # 5. Purgar archivos CSV en data/ y raíz
+    count, files = purge_csv_files(ASSETS_TO_PURGE, str(base_path))
     total_deleted += count
     all_deleted_files.extend(files)
     
