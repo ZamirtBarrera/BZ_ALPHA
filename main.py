@@ -17,19 +17,46 @@ logger = setup_logging()
 def cargar_configuracion_activo(asset_name: str):
     """
     Carga dinámicamente la configuración de un activo.
+    
+    Busca primero en src.config.assets (ruta nueva modular) y luego
+    en config.assets (ruta antigua) como fallback.
+    
+    Args:
+        asset_name: Nombre del activo (ej: 'btc_usd')
+    
+    Returns:
+        Módulo de configuración del activo
     """
-    try:
-        logger.info(f"[CONFIG] Cargando configuración para activo: {asset_name}")
-        asset_config = importlib.import_module(f"config.assets.{asset_name}")
-        logger.info("[CONFIG] ✅ Configuración cargada exitosamente")
-        return asset_config
-    except ModuleNotFoundError:
-        logger.error(f"[CONFIG] ❌ No se encontró configuración para el activo: {asset_name}")
-        logger.error(f"[CONFIG] Verifique que existe el archivo: config/assets/{asset_name}.py")
-        sys.exit(1)
-    except Exception as exc:
-        logger.error(f"[CONFIG] ❌ Error cargando configuración: {str(exc)}")
-        sys.exit(1)
+    # Rutas de búsqueda en orden de prioridad
+    rutas_busqueda = [
+        f"src.config.assets.{asset_name}",  # Ruta nueva (prioridad)
+        f"config.assets.{asset_name}"       # Ruta antigua (fallback)
+    ]
+    
+    ultimo_error = None
+    
+    for ruta in rutas_busqueda:
+        try:
+            logger.info(f"[CONFIG] Intentando cargar configuración desde: {ruta}")
+            asset_config = importlib.import_module(ruta)
+            logger.info(f"[CONFIG] ✅ Configuración cargada exitosamente desde: {ruta}")
+            return asset_config
+        except ModuleNotFoundError as e:
+            ultimo_error = e
+            logger.debug(f"[CONFIG] No se encontró en {ruta}, intentando siguiente ruta...")
+            continue
+        except Exception as exc:
+            logger.error(f"[CONFIG] ❌ Error cargando configuración desde {ruta}: {str(exc)}")
+            ultimo_error = exc
+            continue
+    
+    # Si llegamos aquí, ninguna ruta funcionó
+    logger.error(f"[CONFIG] ❌ No se encontró configuración para el activo: {asset_name}")
+    logger.error(f"[CONFIG] Rutas intentadas:")
+    logger.error(f"[CONFIG]   1. src/config/assets/{asset_name}.py (prioridad)")
+    logger.error(f"[CONFIG]   2. config/assets/{asset_name}.py (fallback)")
+    logger.error(f"[CONFIG] Último error: {ultimo_error}")
+    sys.exit(1)
 
 
 def cargar_modulos_estrategia(strategy_name: str) -> Dict[str, object]:

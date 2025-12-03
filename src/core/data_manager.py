@@ -45,7 +45,13 @@ def descargar_datos(ticker: str, fecha_inicio: str, fecha_fin: str) -> Optional[
     # ============================================================================
     # PASO 1: DEFINIR RUTA DEL ARCHIVO LOCAL (CACHÉ)
     # ============================================================================
-    ruta_csv = f'{ticker}_data.csv'
+    # Crear directorio data/ si no existe
+    data_dir = 'data'
+    if not os.path.exists(data_dir):
+        os.makedirs(data_dir)
+        logger.info(f"[DATA] Directorio creado: {data_dir}/")
+    
+    ruta_csv = os.path.join(data_dir, f'{ticker}_data.csv')
     datos_locales = None
     datos_actualizados = False
     

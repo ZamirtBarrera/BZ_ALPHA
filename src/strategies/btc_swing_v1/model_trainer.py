@@ -452,9 +452,13 @@ def guardar_modelo(modelo: Union[RandomForestClassifier, xgb.XGBClassifier],
     """
     Guarda un modelo entrenado en el disco usando joblib.
     
+    Siempre guarda en el directorio models/. Si la ruta no incluye 'models/',
+    se ajustará automáticamente para guardar en models/.
+    
     Args:
         modelo: Modelo entrenado (RandomForest o XGBoost)
-        ruta_archivo: Ruta completa donde guardar el modelo (ej: 'models/bz_alpha_model.joblib')
+        ruta_archivo: Ruta donde guardar el modelo. Si no incluye 'models/', se ajustará automáticamente.
+                     (ej: 'models/bz_alpha_model.joblib' o 'bz_alpha_model.joblib')
         metadata: Diccionario opcional con información adicional (fecha, métricas, parámetros)
         features: Lista de características usadas en el modelo
         target: Nombre de la columna objetivo
@@ -463,11 +467,18 @@ def guardar_modelo(modelo: Union[RandomForestClassifier, xgb.XGBClassifier],
         None
     """
     try:
-        # Crear directorio si no existe
+        # Asegurar que el archivo se guarde siempre en models/
+        if 'models' not in ruta_archivo:
+            # Si la ruta no incluye models/, extraer solo el nombre del archivo y ponerlo en models/
+            nombre_archivo = os.path.basename(ruta_archivo)
+            ruta_archivo = os.path.join('models', nombre_archivo)
+            logger.info(f"[MODEL] Ruta ajustada para guardar en models/: {ruta_archivo}")
+        
+        # Crear directorio models/ si no existe
         directorio = os.path.dirname(ruta_archivo)
         if directorio and not os.path.exists(directorio):
-            os.makedirs(directorio)
-            logger.info(f"[MODEL] Directorio creado: {directorio}")
+            os.makedirs(directorio, exist_ok=True)
+            logger.info(f"[MODEL] Directorio creado: {directorio}/")
         
         # Preparar objeto a guardar
         modelo_a_guardar = {

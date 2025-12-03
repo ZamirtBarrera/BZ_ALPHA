@@ -68,14 +68,32 @@ class LiveTradingBot:
         """
         Carga la configuración del activo y los módulos de la estrategia.
         
+        Busca primero en src.config.assets (ruta nueva modular) y luego
+        en config.assets (ruta antigua) como fallback.
+        
         Returns:
             True si la carga fue exitosa, False en caso contrario
         """
+        # Rutas de búsqueda en orden de prioridad
+        rutas_busqueda = [
+            f"src.config.assets.{self.asset_name}",  # Ruta nueva (prioridad)
+            f"config.assets.{self.asset_name}"       # Ruta antigua (fallback)
+        ]
+        
         try:
-            # Cargar configuración del activo
-            logger.info(f"[CONFIG] Cargando configuración para activo: {self.asset_name}")
-            self.asset_config = importlib.import_module(f"config.assets.{self.asset_name}")
-            logger.info("[CONFIG] ✅ Configuración cargada exitosamente")
+            # Intentar cargar desde cada ruta
+            for ruta in rutas_busqueda:
+                try:
+                    logger.info(f"[CONFIG] Intentando cargar configuración desde: {ruta}")
+                    self.asset_config = importlib.import_module(ruta)
+                    logger.info(f"[CONFIG] ✅ Configuración cargada exitosamente desde: {ruta}")
+                    break
+                except ModuleNotFoundError:
+                    logger.debug(f"[CONFIG] No se encontró en {ruta}, intentando siguiente ruta...")
+                    continue
+            else:
+                # Si llegamos aquí, ninguna ruta funcionó
+                raise ModuleNotFoundError(f"No module named '{rutas_busqueda[0]}' or '{rutas_busqueda[1]}'")
             
             # Cargar módulos de la estrategia
             self.strategy_modules = cargar_modulos_estrategia(self.strategy_name)
@@ -87,7 +105,9 @@ class LiveTradingBot:
             
         except ModuleNotFoundError:
             logger.error(f"[CONFIG] ❌ No se encontró configuración para el activo: {self.asset_name}")
-            logger.error(f"[CONFIG] Verifique que existe el archivo: config/assets/{self.asset_name}.py")
+            logger.error(f"[CONFIG] Rutas intentadas:")
+            logger.error(f"[CONFIG]   1. src/config/assets/{self.asset_name}.py (prioridad)")
+            logger.error(f"[CONFIG]   2. config/assets/{self.asset_name}.py (fallback)")
             return False
         except Exception as exc:
             logger.error(f"[CONFIG] ❌ Error cargando configuración: {str(exc)}")

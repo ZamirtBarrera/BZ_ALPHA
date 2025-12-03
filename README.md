@@ -4,6 +4,12 @@
 ./venv/Scripts/python.exe run_bot.py --asset btc_usd --loop #Dejalo ejecutando en un bucle
 rm BTC-USD_data.csv
 
+python generate_configs.py   # Configuracion de los activos
+python train_fleet.py        # Entrenar los modelos configurados
+python run_portfolio.py --loop
+
+
+
 # 🚀 BZ Alpha - Sistema de Trading Algorítmico v2.1-risk-managed
 
 Sistema profesional de trading algorítmico con Machine Learning para Bitcoin (BTC-USD).
