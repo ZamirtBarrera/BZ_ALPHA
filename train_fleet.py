@@ -6,6 +6,7 @@ Script maestro para entrenar modelos de Machine Learning para múltiples activos
 import os
 import subprocess
 import sys
+import importlib
 from pathlib import Path
 from typing import List, Tuple, Optional
 from datetime import datetime
@@ -104,9 +105,91 @@ def scan_asset_files(assets_dir: Path) -> List[str]:
     return asset_files
 
 
+def load_asset_config(asset_name: str) -> Optional[object]:
+    """
+    Carga la configuración de un activo para obtener el TICKER.
+    
+    Args:
+        asset_name: Nombre del activo (ej: 'btc_usd')
+    
+    Returns:
+        Módulo de configuración del activo o None si falla
+    """
+    rutas_busqueda = [
+        f"src.config.assets.{asset_name}",  # Ruta nueva (prioridad)
+        f"config.assets.{asset_name}"       # Ruta antigua (fallback)
+    ]
+    
+    for ruta in rutas_busqueda:
+        try:
+            asset_config = importlib.import_module(ruta)
+            return asset_config
+        except (ModuleNotFoundError, ImportError):
+            continue
+    
+    return None
+
+
+def clean_previous_files(asset_name: str) -> None:
+    """
+    Elimina archivos residuales (modelo y reporte) antes de entrenar un activo.
+    
+    Args:
+        asset_name: Nombre del activo (ej: 'btc_usd')
+    """
+    files_removed = []
+    
+    # Construir ruta del modelo esperado
+    ruta_modelo = f'models/bz_alpha_model_{asset_name}.joblib'
+    
+    # Construir ruta del reporte esperado
+    # Primero necesitamos obtener el TICKER de la configuración
+    asset_config = load_asset_config(asset_name)
+    
+    if asset_config and hasattr(asset_config, 'TICKER'):
+        ticker = asset_config.TICKER
+        # Sanitizar ticker para nombre de archivo (reemplazar caracteres especiales)
+        ticker_sanitizado = ticker.replace('/', '-').replace(' ', '_')
+        ruta_reporte = f'reports/trade_log_{ticker_sanitizado}.csv'
+    else:
+        # Si no podemos obtener el TICKER, intentar con el asset_name convertido
+        # Convertir btc_usd -> BTC-USD (aproximación)
+        ticker_approx = asset_name.upper().replace('_', '-')
+        ruta_reporte = f'reports/trade_log_{ticker_approx}.csv'
+        logger.warning(f"[FLEET] ⚠️  No se pudo cargar configuración para {asset_name}. "
+                      f"Usando ruta aproximada para reporte: {ruta_reporte}")
+    
+    # Eliminar modelo si existe
+    if os.path.exists(ruta_modelo):
+        try:
+            os.remove(ruta_modelo)
+            files_removed.append(ruta_modelo)
+            logger.debug(f"[FLEET] Eliminado: {ruta_modelo}")
+        except Exception as e:
+            logger.warning(f"[FLEET] ⚠️  No se pudo eliminar {ruta_modelo}: {str(e)}")
+    
+    # Eliminar reporte si existe
+    if os.path.exists(ruta_reporte):
+        try:
+            os.remove(ruta_reporte)
+            files_removed.append(ruta_reporte)
+            logger.debug(f"[FLEET] Eliminado: {ruta_reporte}")
+        except Exception as e:
+            logger.warning(f"[FLEET] ⚠️  No se pudo eliminar {ruta_reporte}: {str(e)}")
+    
+    # Log informativo si se eliminaron archivos
+    if files_removed:
+        logger.info(f"[FLEET] 🧹 Limpieza realizada: Archivos anteriores eliminados para {asset_name}")
+        for file_path in files_removed:
+            logger.info(f"[FLEET]    • {file_path}")
+
+
 def execute_training(asset_name: str, strategy: str = DEFAULT_STRATEGY) -> Tuple[bool, Optional[str]]:
     """
     Ejecuta el entrenamiento para un activo específico.
+    
+    Antes de entrenar, elimina archivos residuales (modelo y reporte) para
+    asegurar que siempre se entrene desde cero.
     
     Args:
         asset_name: Nombre del activo (ej: 'btc_usd')
@@ -118,6 +201,9 @@ def execute_training(asset_name: str, strategy: str = DEFAULT_STRATEGY) -> Tuple
         - mensaje_error: Mensaje de error si falló, None si fue exitoso
     """
     logger.info(f"[FLEET] 🚀 Iniciando entrenamiento para: {asset_name}")
+    
+    # Limpiar archivos residuales antes de entrenar
+    clean_previous_files(asset_name)
     
     # Construir comando
     cmd = [

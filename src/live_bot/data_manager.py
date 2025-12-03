@@ -178,3 +178,4 @@ def obtener_datos_alpaca(alpaca: AlpacaConnection, ticker: str, dias: int = 365)
         logger.error(traceback.format_exc())
         return None
 
+

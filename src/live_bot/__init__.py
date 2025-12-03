@@ -11,3 +11,4 @@ Estructura:
 
 __all__ = ['data_manager', 'analyzer', 'trader', 'controller']
 
+

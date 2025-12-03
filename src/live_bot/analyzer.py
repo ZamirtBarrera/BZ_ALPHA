@@ -243,3 +243,4 @@ def generar_prediccion(modelo_info: Dict[str, Any], datos_con_features: pd.DataF
         logger.error(traceback.format_exc())
         return None
 
+

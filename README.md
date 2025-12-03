@@ -4,9 +4,11 @@
 ./venv/Scripts/python.exe run_bot.py --asset btc_usd --loop #Dejalo ejecutando en un bucle
 rm BTC-USD_data.csv
 
+python train_fleet.py
+
 python generate_configs.py   # Configuracion de los activos
 python train_fleet.py        # Entrenar los modelos configurados
-python run_portfolio.py --loop
+python run_portfolio.py --loop # Ejecutar los modelos entrenados
 
 
 

@@ -5,3 +5,4 @@ Módulo que contiene todas las configuraciones de activos en la nueva estructura
 
 __all__ = ['assets']
 
+
