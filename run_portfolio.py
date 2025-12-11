@@ -4,13 +4,14 @@ Script maestro que gestiona trading para múltiples activos de forma secuencial 
 
 USO:
     python run_portfolio.py              # Ejecutar una vez
-    python run_portfolio.py --loop       # Ejecutar en modo bucle 24/7 (00:10 UTC)
+    python run_portfolio.py --loop       # Ejecutar en modo bucle 24/7 (15:30 ET)
 
 El script:
 1. Escanea todos los activos disponibles en src/config/assets/
 2. Ejecuta la lógica de trading para cada activo secuencialmente
-3. Acumula los resultados en categorías (COMPRAS, VENTAS, MANTENER, ERRORES)
-4. Envía UN ÚNICO mensaje consolidado a Telegram al final del ciclo
+3. Verifica si el mercado está abierto para stocks antes de operar
+4. Acumula los resultados en categorías (COMPRAS, VENTAS, MANTENER, CERRADO, ERRORES)
+5. Envía UN ÚNICO mensaje consolidado a Telegram al final del ciclo
 """
 
 import argparse
@@ -18,11 +19,26 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 from dotenv import load_dotenv
+
+# Intentar importar zoneinfo (Python 3.9+), si no está disponible usar pytz
+try:
+    from zoneinfo import ZoneInfo
+    ZONEINFO_AVAILABLE = True
+except ImportError:
+    try:
+        import pytz
+        ZONEINFO_AVAILABLE = False
+    except ImportError:
+        raise ImportError(
+            "Se requiere zoneinfo (Python 3.9+) o pytz para manejar zonas horarias. "
+            "Instale pytz con: pip install pytz"
+        )
 
 from src.core.logger_config import setup_logging
 from src.core.notifications import enviar_mensaje_telegram, verificar_configuracion_telegram
+from src.core.broker_connection import AlpacaConnection
 from src.live_bot.controller import LiveTradingBot
 
 # Configurar logger
@@ -45,8 +61,9 @@ ASSETS_DIRS = [
 # Estrategia por defecto
 DEFAULT_STRATEGY = 'btc_swing_v1'
 
-# Hora de ejecución diaria (UTC)
-HORA_EJECUCION = "00:10"
+# Hora de ejecución diaria (15:30 Hora Nueva York - ET)
+HORA_EJECUCION_ET = "15:30"
+ZONA_HORARIA_ET = "America/New_York"
 
 
 # ============================================================================
@@ -99,8 +116,61 @@ def scan_asset_files(assets_dir: Path) -> List[str]:
     return asset_files
 
 
+def es_crypto(ticker: str) -> bool:
+    """
+    Detecta si un ticker es de criptomoneda o de acción.
+    
+    Args:
+        ticker: Símbolo del activo (ej: 'BTC-USD', 'AAPL')
+    
+    Returns:
+        True si es crypto, False si es stock
+    """
+    return '/' in ticker or '-' in ticker
+
+
+def verificar_mercado_abierto(broker: AlpacaConnection, ticker: str) -> Tuple[bool, Optional[str]]:
+    """
+    Verifica si el mercado está abierto para un activo.
+    
+    Para stocks: Verifica usando broker.get_clock()
+    Para crypto: Siempre retorna True (24/7)
+    
+    Args:
+        broker: Instancia de AlpacaConnection
+        ticker: Símbolo del activo
+    
+    Returns:
+        Tupla (esta_abierto, mensaje)
+        - esta_abierto: True si el mercado está abierto o es crypto
+        - mensaje: Mensaje descriptivo o None
+    """
+    # Si es crypto, el mercado siempre está abierto
+    if es_crypto(ticker):
+        return True, None
+    
+    # Para stocks, verificar el reloj del mercado
+    try:
+        clock = broker.get_clock()
+        if clock is None:
+            logger.warning(f"[MERCADO] No se pudo obtener estado del mercado para {ticker}, asumiendo abierto")
+            return True, None
+        
+        if clock['is_open']:
+            return True, None
+        else:
+            next_open = clock['next_open']
+            mensaje = f"Mercado cerrado. Próxima apertura: {next_open}"
+            return False, mensaje
+            
+    except Exception as e:
+        logger.error(f"[MERCADO] Error verificando mercado para {ticker}: {str(e)}")
+        # En caso de error, asumir que está abierto para no bloquear
+        return True, None
+
+
 def ejecutar_trading_activo(asset_name: str, strategy: str = DEFAULT_STRATEGY, 
-                           paper: bool = True) -> Dict[str, Any]:
+                           paper: bool = True, broker: Optional[AlpacaConnection] = None) -> Dict[str, Any]:
     """
     Ejecuta la lógica de trading para un activo específico.
     
@@ -108,6 +178,7 @@ def ejecutar_trading_activo(asset_name: str, strategy: str = DEFAULT_STRATEGY,
         asset_name: Nombre del activo (ej: 'btc_usd')
         strategy: Nombre de la estrategia a usar
         paper: Si es True, usa paper trading
+        broker: Instancia de AlpacaConnection para verificar mercado (opcional)
     
     Returns:
         Diccionario con el resultado de la ejecución
@@ -124,6 +195,38 @@ def ejecutar_trading_activo(asset_name: str, strategy: str = DEFAULT_STRATEGY,
     }
     
     try:
+        # Obtener ticker real (necesitamos cargar la configuración primero)
+        # Crear instancia temporal del bot solo para obtener el ticker
+        bot_temp = LiveTradingBot(
+            asset_name=asset_name,
+            strategy_name=strategy,
+            paper=paper
+        )
+        
+        if not bot_temp.cargar_configuracion():
+            error_msg = f"Error cargando configuración para {asset_name}"
+            logger.error(f"[PORTFOLIO] ❌ {error_msg}")
+            resultado['error'] = error_msg
+            return resultado
+        
+        ticker = bot_temp.asset_config.TICKER if bot_temp.asset_config else resultado['ticker']
+        resultado['ticker'] = ticker
+        
+        # Verificar si el mercado está abierto (solo para stocks)
+        if broker is not None:
+            mercado_abierto, mensaje_mercado = verificar_mercado_abierto(broker, ticker)
+            
+            if not mercado_abierto:
+                logger.info(f"[PORTFOLIO] 💤 Mercado cerrado para {ticker}. {mensaje_mercado}")
+                resultado.update({
+                    'exito': True,
+                    'decision': '💤 CERRADO',
+                    'ticker': ticker,
+                    'precio_actual': 0,
+                    'error': None
+                })
+                return resultado
+        
         # Crear instancia del bot
         bot = LiveTradingBot(
             asset_name=asset_name,
@@ -174,14 +277,16 @@ def categorizar_resultado(resultado: Dict[str, Any]) -> str:
         resultado: Diccionario con el resultado de la ejecución
     
     Returns:
-        Categoría: 'COMPRA', 'VENTA', 'MANTENER', 'BLOQUEADO', 'ERROR'
+        Categoría: 'COMPRA', 'VENTA', 'MANTENER', 'BLOQUEADO', 'CERRADO', 'ERROR'
     """
     if not resultado.get('exito', False):
         return 'ERROR'
     
     decision = resultado.get('decision', '').upper()
     
-    if 'COMPRA' in decision:
+    if 'CERRADO' in decision or '💤' in resultado.get('decision', ''):
+        return 'CERRADO'
+    elif 'COMPRA' in decision:
         return 'COMPRA'
     elif 'VENTA' in decision:
         return 'VENTA'
@@ -208,6 +313,7 @@ def ejecutar_ciclo_portfolio(strategy: str = DEFAULT_STRATEGY, paper: bool = Tru
             'VENTA': [...],
             'MANTENER': [...],
             'BLOQUEADO': [...],
+            'CERRADO': [...],
             'ERROR': [...]
         }
     """
@@ -220,6 +326,7 @@ def ejecutar_ciclo_portfolio(strategy: str = DEFAULT_STRATEGY, paper: bool = Tru
             'VENTA': [],
             'MANTENER': [],
             'BLOQUEADO': [],
+            'CERRADO': [],
             'ERROR': [{'asset_name': 'ERROR', 'error': 'No se encontró directorio de activos'}]
         }
     
@@ -233,6 +340,7 @@ def ejecutar_ciclo_portfolio(strategy: str = DEFAULT_STRATEGY, paper: bool = Tru
             'VENTA': [],
             'MANTENER': [],
             'BLOQUEADO': [],
+            'CERRADO': [],
             'ERROR': []
         }
     
@@ -241,12 +349,24 @@ def ejecutar_ciclo_portfolio(strategy: str = DEFAULT_STRATEGY, paper: bool = Tru
     logger.info(f"[PORTFOLIO] 💼 Modo: {'Paper Trading' if paper else 'CUENTA REAL'}")
     logger.info("=" * 80)
     
+    # Crear conexión con broker para verificar mercado (se reutiliza para todos los activos)
+    broker = None
+    try:
+        broker = AlpacaConnection(paper=paper)
+        if not broker.esta_conectado():
+            logger.warning("[PORTFOLIO] ⚠️ No se pudo conectar con Alpaca para verificar mercado")
+            broker = None
+    except Exception as e:
+        logger.warning(f"[PORTFOLIO] ⚠️ Error creando conexión con broker: {str(e)}")
+        broker = None
+    
     # Diccionario para acumular resultados por categoría
     resultados = {
         'COMPRA': [],
         'VENTA': [],
         'MANTENER': [],
         'BLOQUEADO': [],
+        'CERRADO': [],
         'ERROR': []
     }
     
@@ -255,7 +375,7 @@ def ejecutar_ciclo_portfolio(strategy: str = DEFAULT_STRATEGY, paper: bool = Tru
         logger.info(f"\n[PORTFOLIO] [{i}/{len(asset_files)}] Procesando: {asset_name}")
         logger.info("-" * 80)
         
-        resultado = ejecutar_trading_activo(asset_name, strategy, paper)
+        resultado = ejecutar_trading_activo(asset_name, strategy, paper, broker)
         
         # Categorizar y agregar al diccionario
         categoria = categorizar_resultado(resultado)
@@ -270,59 +390,157 @@ def ejecutar_ciclo_portfolio(strategy: str = DEFAULT_STRATEGY, paper: bool = Tru
     return resultados
 
 
-def generar_mensaje_consolidado(resultados: Dict[str, List[Dict[str, Any]]]) -> str:
+def obtener_info_financiera(broker: Optional[AlpacaConnection] = None) -> Dict[str, Any]:
+    """
+    Obtiene información financiera de la cuenta.
+    
+    Args:
+        broker: Instancia de AlpacaConnection (opcional)
+    
+    Returns:
+        Diccionario con información financiera
+    """
+    if broker is None or not broker.esta_conectado():
+        return {
+            'portfolio_value': 0,
+            'cash': 0,
+            'buying_power': 0,
+            'equity': 0
+        }
+    
+    try:
+        info = broker.obtener_informacion_cuenta()
+        if info:
+            return {
+                'portfolio_value': info.get('portfolio_value', 0),
+                'cash': info.get('cash', 0),
+                'buying_power': info.get('buying_power', 0),
+                'equity': info.get('equity', 0)
+            }
+    except Exception as e:
+        logger.warning(f"[FINANZAS] Error obteniendo información financiera: {str(e)}")
+    
+    return {
+        'portfolio_value': 0,
+        'cash': 0,
+        'buying_power': 0,
+        'equity': 0
+    }
+
+
+def generar_mensaje_consolidado(resultados: Dict[str, List[Dict[str, Any]]], 
+                                broker: Optional[AlpacaConnection] = None) -> str:
     """
     Genera un mensaje consolidado con todos los resultados del ciclo.
     
     Args:
         resultados: Diccionario con resultados categorizados
+        broker: Instancia de AlpacaConnection para obtener información financiera
     
     Returns:
         Mensaje formateado para Telegram
     """
-    fecha_hora = datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')
+    # Obtener hora actual en ET
+    try:
+        if ZONEINFO_AVAILABLE:
+            tz_et = ZoneInfo(ZONA_HORARIA_ET)
+        else:
+            tz_et = pytz.timezone(ZONA_HORARIA_ET)
+        fecha_hora_et = datetime.now(tz_et).strftime('%Y-%m-%d %H:%M:%S ET')
+    except Exception:
+        fecha_hora_et = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    
+    # Obtener información financiera
+    info_fin = obtener_info_financiera(broker)
     
     # Contar totales
     total_activos = sum(len(v) for v in resultados.values())
     
-    mensaje = f"📊 *BZ Alpha - Resumen del Portafolio*\n\n"
-    mensaje += f"⏰ *Fecha/Hora:* {fecha_hora}\n"
-    mensaje += f"📈 *Total de activos:* {total_activos}\n\n"
+    # Encabezado
+    mensaje = f"📊 *BZ Alpha - Reporte Diario*\n\n"
+    mensaje += f"⏰ *Fecha/Hora:* {fecha_hora_et}\n\n"
+    
+    # Finanzas
+    mensaje += f"*Finanzas:*\n"
+    mensaje += f"💰 *Valor Total Portafolio:* ${info_fin['portfolio_value']:,.2f}\n"
+    mensaje += f"💵 *Efectivo Disponible:* ${info_fin['cash']:,.2f}\n"
+    
+    # Calcular P&L del día si es posible (simplificado - se puede mejorar)
+    # Por ahora mostramos equity como ROI aproximado
+    if info_fin['equity'] > 0 and info_fin['portfolio_value'] > 0:
+        # ROI aproximado basado en equity vs portfolio value
+        mensaje += f"📈 *Equity:* ${info_fin['equity']:,.2f}\n"
+    mensaje += "\n"
+    
+    # Detalle de acciones
+    mensaje += f"*Detalle de Acciones:*\n"
+    
+    # Lista compacta de acciones
+    acciones = []
     
     # COMPRAS
-    if resultados['COMPRA']:
-        compras = [r['ticker'] for r in resultados['COMPRA']]
-        mensaje += f"🟢 *COMPRAS:* {', '.join(compras)}\n"
+    for r in resultados['COMPRA']:
+        acciones.append(f"{r['ticker']}: COMPRA")
     
     # VENTAS
-    if resultados['VENTA']:
-        ventas = [r['ticker'] for r in resultados['VENTA']]
-        mensaje += f"🔴 *VENTAS:* {', '.join(ventas)}\n"
+    for r in resultados['VENTA']:
+        acciones.append(f"{r['ticker']}: VENTA")
     
     # MANTENER
-    if resultados['MANTENER']:
-        mantener = [r['ticker'] for r in resultados['MANTENER']]
-        mensaje += f"⚪ *MANTENER:* {', '.join(mantener)}\n"
+    for r in resultados['MANTENER']:
+        acciones.append(f"{r['ticker']}: MANTENER")
+    
+    # CERRADO
+    for r in resultados['CERRADO']:
+        acciones.append(f"{r['ticker']}: 💤 CERRADO")
     
     # BLOQUEADOS
-    if resultados['BLOQUEADO']:
-        bloqueados = [r['ticker'] for r in resultados['BLOQUEADO']]
-        mensaje += f"🚫 *BLOQUEADOS:* {', '.join(bloqueados)}\n"
+    for r in resultados['BLOQUEADO']:
+        acciones.append(f"{r['ticker']}: BLOQUEADO")
     
     # ERRORES
-    if resultados['ERROR']:
-        errores = [f"{r['ticker']}" for r in resultados['ERROR']]
-        mensaje += f"❌ *ERRORES:* {', '.join(errores)}\n"
+    for r in resultados['ERROR']:
+        acciones.append(f"{r['ticker']}: ❌ ERROR")
+    
+    if acciones:
+        mensaje += "\n".join(acciones)
+    else:
+        mensaje += "Ninguna acción registrada"
+    
+    mensaje += "\n\n"
     
     # Resumen numérico
-    mensaje += f"\n*Resumen:*\n"
+    mensaje += f"*Resumen:*\n"
     mensaje += f"🟢 Compras: {len(resultados['COMPRA'])}\n"
     mensaje += f"🔴 Ventas: {len(resultados['VENTA'])}\n"
     mensaje += f"⚪ Mantener: {len(resultados['MANTENER'])}\n"
-    mensaje += f"🚫 Bloqueados: {len(resultados['BLOQUEADO'])}\n"
-    mensaje += f"❌ Errores: {len(resultados['ERROR'])}\n"
+    if len(resultados['CERRADO']) > 0:
+        mensaje += f"💤 Cerrado: {len(resultados['CERRADO'])}\n"
+    if len(resultados['BLOQUEADO']) > 0:
+        mensaje += f"🚫 Bloqueados: {len(resultados['BLOQUEADO'])}\n"
+    if len(resultados['ERROR']) > 0:
+        mensaje += f"❌ Errores: {len(resultados['ERROR'])}\n"
+    mensaje += f"📊 Total: {total_activos} activos\n"
     
     return mensaje
+
+
+def obtener_hora_et() -> datetime:
+    """
+    Obtiene la hora actual en zona horaria ET (America/New_York).
+    
+    Returns:
+        datetime con zona horaria ET
+    """
+    try:
+        if ZONEINFO_AVAILABLE:
+            tz_et = ZoneInfo(ZONA_HORARIA_ET)
+        else:
+            tz_et = pytz.timezone(ZONA_HORARIA_ET)
+        return datetime.now(tz_et)
+    except Exception:
+        # Fallback a UTC si hay error
+        return datetime.utcnow()
 
 
 def ejecutar_modo_bucle(strategy: str = DEFAULT_STRATEGY, paper: bool = True, 
@@ -330,7 +548,7 @@ def ejecutar_modo_bucle(strategy: str = DEFAULT_STRATEGY, paper: bool = True,
     """
     Ejecuta el portafolio en modo bucle 24/7.
     
-    El portafolio se ejecutará una vez al día a la hora especificada en HORA_EJECUCION (UTC).
+    El portafolio se ejecutará una vez al día a las 15:30 Hora Nueva York (ET).
     
     Args:
         strategy: Nombre de la estrategia a usar
@@ -347,15 +565,27 @@ def ejecutar_modo_bucle(strategy: str = DEFAULT_STRATEGY, paper: bool = True,
     logger.info("=" * 80)
     logger.info("🔄 MODO BUCLE ACTIVADO - Portafolio ejecutándose 24/7")
     logger.info("=" * 80)
-    logger.info(f"[BUCLE] El portafolio ejecutará una vez al día a las {HORA_EJECUCION} UTC")
+    logger.info(f"[BUCLE] El portafolio ejecutará una vez al día a las {HORA_EJECUCION_ET} ET ({ZONA_HORARIA_ET})")
     logger.info(f"[BUCLE] Presiona Ctrl+C para detener el portafolio")
     logger.info("=" * 80)
+    
+    # Crear conexión con broker para obtener información financiera
+    broker = None
+    try:
+        broker = AlpacaConnection(paper=paper)
+        if not broker.esta_conectado():
+            logger.warning("[BUCLE] ⚠️ No se pudo conectar con Alpaca")
+            broker = None
+    except Exception as e:
+        logger.warning(f"[BUCLE] ⚠️ Error creando conexión con broker: {str(e)}")
+        broker = None
     
     def ejecutar_ciclo():
         """Función que se ejecuta en cada ciclo del bucle"""
         try:
+            ahora_et = obtener_hora_et()
             logger.info("\n" + "=" * 80)
-            logger.info(f"[BUCLE] Ejecutando ciclo de portafolio - {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}")
+            logger.info(f"[BUCLE] Ejecutando ciclo de portafolio - {ahora_et.strftime('%Y-%m-%d %H:%M:%S %Z')}")
             logger.info("=" * 80)
             
             # Ejecutar ciclo completo
@@ -363,7 +593,7 @@ def ejecutar_modo_bucle(strategy: str = DEFAULT_STRATEGY, paper: bool = True,
             
             # Generar y enviar mensaje consolidado
             if telegram_configurado:
-                mensaje = generar_mensaje_consolidado(resultados)
+                mensaje = generar_mensaje_consolidado(resultados, broker)
                 enviar_mensaje_telegram(mensaje, silencioso=False)
             
             # Imprimir resumen en logs
@@ -373,7 +603,10 @@ def ejecutar_modo_bucle(strategy: str = DEFAULT_STRATEGY, paper: bool = True,
             logger.info(f"🟢 Compras: {len(resultados['COMPRA'])}")
             logger.info(f"🔴 Ventas: {len(resultados['VENTA'])}")
             logger.info(f"⚪ Mantener: {len(resultados['MANTENER'])}")
-            logger.info(f"🚫 Bloqueados: {len(resultados['BLOQUEADO'])}")
+            if len(resultados['CERRADO']) > 0:
+                logger.info(f"💤 Cerrado: {len(resultados['CERRADO'])}")
+            if len(resultados['BLOQUEADO']) > 0:
+                logger.info(f"🚫 Bloqueados: {len(resultados['BLOQUEADO'])}")
             logger.info(f"❌ Errores: {len(resultados['ERROR'])}")
             logger.info("=" * 80)
             
@@ -382,48 +615,42 @@ def ejecutar_modo_bucle(strategy: str = DEFAULT_STRATEGY, paper: bool = True,
             
             # Enviar notificación de error crítico
             if telegram_configurado:
+                ahora_et = obtener_hora_et()
                 enviar_mensaje_telegram(
                     f"🚨 *BZ Alpha - Error Crítico en Portafolio*\n\n"
                     f"❌ *Error:* {str(e)[:200]}\n"
-                    f"⏰ *Hora:* {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}\n\n"
+                    f"⏰ *Hora:* {ahora_et.strftime('%Y-%m-%d %H:%M:%S %Z')}\n\n"
                     f"⚠️ El portafolio continuará ejecutándose en el próximo ciclo."
                 )
     
     # Programar ejecución diaria
     if SCHEDULE_AVAILABLE:
         # Usar schedule si está disponible
-        schedule.every().day.at(HORA_EJECUCION).do(ejecutar_ciclo)
-        logger.info(f"[BUCLE] Programación configurada: {HORA_EJECUCION} UTC diario (usando schedule)")
-        
-        # Ejecutar inmediatamente la primera vez
-        logger.info("[BUCLE] Ejecutando primer ciclo inmediatamente...")
-        ejecutar_ciclo()
-        
-        # Bucle principal
-        logger.info("[BUCLE] Entrando en bucle de espera...")
-        while True:
-            schedule.run_pending()
-            time.sleep(60)  # Verificar cada minuto
-    else:
-        # Fallback: cálculo manual de tiempo
-        logger.warning("[BUCLE] ⚠️ Librería 'schedule' no disponible, usando cálculo manual")
-        logger.warning("[BUCLE] Instale con: pip install schedule")
+        # Schedule usa hora local, así que necesitamos convertir ET a hora local
+        # Por simplicidad, usaremos la hora directamente y asumiremos que el servidor está en ET
+        # O mejor, usaremos cálculo manual con zona horaria
+        logger.warning("[BUCLE] ⚠️ Schedule no maneja zonas horarias correctamente, usando cálculo manual con zona horaria")
+        SCHEDULE_AVAILABLE = False
+    
+    if not SCHEDULE_AVAILABLE:
+        # Cálculo manual con zona horaria ET
+        logger.info(f"[BUCLE] Usando cálculo manual con zona horaria {ZONA_HORARIA_ET}")
         logger.info("[BUCLE] Ejecutando primer ciclo inmediatamente...")
         ejecutar_ciclo()
         
         # Parsear hora de ejecución
-        hora_str, minuto_str = HORA_EJECUCION.split(':')
+        hora_str, minuto_str = HORA_EJECUCION_ET.split(':')
         hora_obj = int(hora_str)
         minuto_obj = int(minuto_str)
         
-        # Bucle manual
-        logger.info(f"[BUCLE] Entrando en bucle de espera (verificación cada hora para {HORA_EJECUCION} UTC)...")
+        # Bucle manual con zona horaria ET
+        logger.info(f"[BUCLE] Entrando en bucle de espera (verificación cada minuto para {HORA_EJECUCION_ET} ET)...")
         while True:
             try:
-                # Obtener hora actual en UTC
-                ahora_utc = datetime.utcnow()
-                hora_actual = ahora_utc.hour
-                minuto_actual = ahora_utc.minute
+                # Obtener hora actual en ET
+                ahora_et = obtener_hora_et()
+                hora_actual = ahora_et.hour
+                minuto_actual = ahora_et.minute
                 
                 # Verificar si es la hora de ejecución
                 if hora_actual == hora_obj and minuto_actual == minuto_obj:
@@ -437,9 +664,10 @@ def ejecutar_modo_bucle(strategy: str = DEFAULT_STRATEGY, paper: bool = True,
             except KeyboardInterrupt:
                 logger.info("\n[BUCLE] Deteniendo portafolio por interrupción del usuario...")
                 if telegram_configurado:
+                    ahora_et = obtener_hora_et()
                     enviar_mensaje_telegram(
                         f"🛑 *BZ Alpha - Portafolio Detenido*\n\n"
-                        f"⏰ *Hora:* {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}\n"
+                        f"⏰ *Hora:* {ahora_et.strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
                         f"El portafolio ha sido detenido manualmente."
                     )
                 break
@@ -487,7 +715,7 @@ Ejemplos de uso:
     parser.add_argument(
         '--loop',
         action='store_true',
-        help=f'Ejecutar en modo bucle 24/7. El portafolio ejecutará una vez al día a las {HORA_EJECUCION} UTC'
+        help=f'Ejecutar en modo bucle 24/7. El portafolio ejecutará una vez al día a las {HORA_EJECUCION_ET} ET'
     )
     
     args = parser.parse_args()
@@ -503,7 +731,7 @@ Ejemplos de uso:
     print(f"     - Modo: {'CUENTA REAL ⚠️' if args.live else 'Paper Trading'}")
     print(f"     - Bucle: {'SÍ (24/7)' if args.loop else 'NO (una ejecución)'}")
     if args.loop:
-        print(f"     - Hora ejecución: {HORA_EJECUCION} UTC diario")
+        print(f"     - Hora ejecución: {HORA_EJECUCION_ET} ET ({ZONA_HORARIA_ET}) diario")
     print()
     print("  📊 El portafolio procesará todos los activos encontrados:")
     print("     1. Escaneará activos en src/config/assets/")
@@ -513,7 +741,7 @@ Ejemplos de uso:
     if args.loop:
         print()
         print("  🔄 Modo Bucle activado:")
-        print(f"     - El portafolio se ejecutará una vez al día a las {HORA_EJECUCION} UTC")
+        print(f"     - El portafolio se ejecutará una vez al día a las {HORA_EJECUCION_ET} ET ({ZONA_HORARIA_ET})")
         print("     - Presiona Ctrl+C para detener el portafolio")
     print()
     print("=" * 80)
@@ -546,9 +774,18 @@ Ejemplos de uso:
             logger.info("▶️ Ejecutando modo ÚNICO (una ejecución)...")
             resultados = ejecutar_ciclo_portfolio(args.strategy, not args.live)
             
+            # Crear conexión con broker para obtener información financiera
+            broker = None
+            try:
+                broker = AlpacaConnection(paper=not args.live)
+                if not broker.esta_conectado():
+                    broker = None
+            except Exception:
+                broker = None
+            
             # Generar y enviar mensaje consolidado
             if telegram_configurado:
-                mensaje = generar_mensaje_consolidado(resultados)
+                mensaje = generar_mensaje_consolidado(resultados, broker)
                 enviar_mensaje_telegram(mensaje, silencioso=False)
             
             # Imprimir resumen
@@ -589,6 +826,11 @@ Ejemplos de uso:
 
 if __name__ == "__main__":
     main()
+
+
+
+
+
 
 
 

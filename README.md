@@ -112,6 +112,11 @@ Este comando:
 
 **Tiempo estimado:** 2-4 horas (dependiendo del hardware)
 
+### 2. Comandos de Analisis y Auditoría
+```bash
+python audit_fleet.py
+```
+
 ### 2. Ejecutar Portafolio (Una Vez)
 
 Ejecuta el trading para todos los activos una sola vez:
