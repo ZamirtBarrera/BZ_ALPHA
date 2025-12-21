@@ -9,8 +9,69 @@ import pandas as pd
 from src.core.broker_connection import AlpacaConnection
 from src.core.logger_config import get_logger
 from src.core.notifications import enviar_mensaje_telegram
+from src.core.risk_manager import calcular_tamano_posicion as calcular_tamano_posicion_smart_scale
 
 logger = get_logger()
+
+
+def cancelar_ordenes_existentes(alpaca: AlpacaConnection, ticker: str) -> bool:
+    """
+    Cancela todas las órdenes abiertas para un símbolo específico.
+    
+    CRÍTICO: Esta función debe llamarse antes de crear nuevas órdenes para liberar
+    saldo bloqueado y evitar errores "Insufficient balance".
+    
+    Args:
+        alpaca: Instancia de AlpacaConnection
+        ticker: Símbolo del activo (ej: 'BTC-USD')
+    
+    Returns:
+        True si se cancelaron órdenes exitosamente (o no había órdenes), False si hubo error
+    """
+    try:
+        logger.info(f"[TRADE] 🔄 Cancelando órdenes existentes para {ticker}...")
+        
+        # Obtener todas las órdenes pendientes para este ticker
+        ordenes_pendientes = alpaca.obtener_ordenes_pendientes(ticker)
+        
+        if not ordenes_pendientes:
+            logger.info(f"[TRADE] ✅ No hay órdenes pendientes para {ticker}")
+            return True
+        
+        logger.info(f"[TRADE] Encontradas {len(ordenes_pendientes)} órdenes pendientes para {ticker}")
+        
+        # Cancelar cada orden
+        ordenes_canceladas = 0
+        ordenes_fallidas = 0
+        
+        for orden in ordenes_pendientes:
+            order_id = orden.get('order_id')
+            order_type = orden.get('type', 'unknown')
+            order_side = orden.get('side', 'unknown')
+            
+            if order_id:
+                logger.info(f"[TRADE] Cancelando orden {order_id} (tipo: {order_type}, lado: {order_side})...")
+                
+                if alpaca.cancelar_orden(order_id):
+                    ordenes_canceladas += 1
+                    logger.info(f"[TRADE] ✅ Orden {order_id} cancelada exitosamente")
+                else:
+                    ordenes_fallidas += 1
+                    logger.warning(f"[TRADE] ⚠️ No se pudo cancelar orden {order_id}")
+            else:
+                logger.warning(f"[TRADE] ⚠️ Orden sin order_id, saltando...")
+                ordenes_fallidas += 1
+        
+        logger.info(f"[TRADE] ✅ Cancelación completada: {ordenes_canceladas} canceladas, {ordenes_fallidas} fallidas")
+        
+        # Considerar éxito si cancelamos al menos una orden o no había órdenes
+        return ordenes_canceladas > 0 or ordenes_fallidas == 0
+        
+    except Exception as e:
+        logger.error(f"[TRADE] ❌ Error cancelando órdenes existentes: {str(e)}")
+        import traceback
+        logger.error(traceback.format_exc())
+        return False
 
 
 def obtener_posicion_actual(alpaca: AlpacaConnection, ticker: str) -> Optional[Dict[str, Any]]:
@@ -109,7 +170,11 @@ def gestionar_stop_loss(alpaca: AlpacaConnection, ticker: str, posicion_actual: 
             logger.info(f"[LIVE TRADE]   → TSL estándar: ${tsl_estandar:.2f}")
             logger.info(f"[LIVE TRADE]   → Stop Loss final: ${stop_loss_final:.2f} (max de ambos)")
         
-        # Verificar si existe una orden de Stop Loss pendiente
+        # CRÍTICO: Cancelar órdenes existentes antes de crear nuevas para liberar saldo bloqueado
+        logger.info(f"[LIVE TRADE] Cancelando órdenes existentes para {ticker} antes de gestionar Stop Loss...")
+        cancelar_ordenes_existentes(alpaca, ticker)
+        
+        # Verificar si existe una orden de Stop Loss pendiente (después de cancelar)
         ordenes_pendientes = alpaca.obtener_ordenes_pendientes(ticker)
         orden_stop_loss_existente = None
         
@@ -176,23 +241,50 @@ def gestionar_stop_loss(alpaca: AlpacaConnection, ticker: str, posicion_actual: 
 def calcular_tamaño_posicion(info_cuenta: Dict[str, Any], precio_actual: float, 
                             porcentaje_cash: float = 0.95) -> Optional[float]:
     """
-    Calcula el tamaño de la posición a comprar.
+    Calcula el tamaño de la posición a comprar usando Smart Scale.
     
-    Risk Management: Usa 95% del cash disponible (deja 5% de margen).
+    Esta función utiliza el Risk Manager con lógica "Smart Scale" para calcular
+    el monto en USD a invertir por trade, y luego convierte ese monto a cantidad
+    de activo según el precio actual.
+    
+    Smart Scale implementa:
+    - Escalado dinámico de slots según equity (3/5/10 activos simultáneos)
+    - Buffer de seguridad del 5% (solo invierte 95% del capital)
+    - Suelo mínimo de $5.00 USD por operación
     
     Args:
         info_cuenta: Diccionario con información de la cuenta de Alpaca
         precio_actual: Precio actual del activo
-        porcentaje_cash: Porcentaje del cash a usar (default: 0.95 = 95%)
+        porcentaje_cash: (DEPRECADO) Este parámetro ya no se usa, se mantiene por compatibilidad
     
     Returns:
-        Cantidad del activo a comprar o None si hay error
+        Cantidad del activo a comprar o None si hay error o monto insuficiente
     """
     try:
-        # Obtener efectivo disponible (cash) - NO usar buying_power (margen)
-        efectivo_disponible = float(info_cuenta['cash'])
-        monto_inversion = efectivo_disponible * porcentaje_cash
-        cantidad_activo = monto_inversion / precio_actual
+        # Obtener equity total de la cuenta
+        total_equity = float(info_cuenta.get('equity', 0.0))
+        
+        if total_equity <= 0:
+            logger.error(f"[TRADE] ❌ Equity inválido: ${total_equity:,.2f}")
+            return None
+        
+        # ====================================================================
+        # PASO 1: Calcular monto en USD usando Smart Scale
+        # ====================================================================
+        monto_usd = calcular_tamano_posicion_smart_scale(total_equity)
+        
+        # Validar que el monto sea válido (mayor a 0)
+        if monto_usd <= 0:
+            logger.warning(
+                f"[TRADE] ⚠️ Monto calculado por Smart Scale es $0.00 "
+                f"(probablemente muy pequeño para operar de forma segura)"
+            )
+            return None
+        
+        # ====================================================================
+        # PASO 2: Convertir monto USD a cantidad de activo
+        # ====================================================================
+        cantidad_activo = monto_usd / precio_actual
         
         # Redondear cantidad a 8 decimales para criptomonedas (precisión de Alpaca)
         cantidad_activo = round(cantidad_activo, 8)
@@ -200,11 +292,11 @@ def calcular_tamaño_posicion(info_cuenta: Dict[str, Any], precio_actual: float,
         # Validar que la cantidad sea mayor a 0
         if cantidad_activo <= 0:
             logger.error(f"[TRADE] ❌ Cantidad calculada inválida: {cantidad_activo}")
-            logger.error(f"[TRADE] Efectivo disponible: ${efectivo_disponible:,.2f}, Precio: ${precio_actual:,.2f}")
+            logger.error(f"[TRADE] Monto USD: ${monto_usd:,.2f}, Precio: ${precio_actual:,.2f}")
             return None
         
-        logger.info(f"[TRADE] Efectivo disponible (cash): ${efectivo_disponible:,.2f}")
-        logger.info(f"[TRADE] Monto a invertir ({porcentaje_cash:.0%} del cash): ${monto_inversion:,.2f}")
+        logger.info(f"[TRADE] Equity total: ${total_equity:,.2f}")
+        logger.info(f"[TRADE] Monto por trade (Smart Scale): ${monto_usd:,.2f}")
         logger.info(f"[TRADE] Cantidad a comprar: {cantidad_activo:.8f}")
         logger.info(f"[TRADE] Precio estimado: ${precio_actual:,.2f}")
         
@@ -212,6 +304,8 @@ def calcular_tamaño_posicion(info_cuenta: Dict[str, Any], precio_actual: float,
         
     except Exception as e:
         logger.error(f"[TRADE] ❌ Error calculando tamaño de posición: {str(e)}")
+        import traceback
+        logger.error(traceback.format_exc())
         return None
 
 
@@ -236,12 +330,16 @@ def ejecutar_compra(alpaca: AlpacaConnection, ticker: str, precio_actual: float,
         logger.info("[TRADE] 🟢 Señal de COMPRA detectada")
         logger.info("[TRADE] Ejecutando orden de compra...")
         
-        # Calcular cantidad a comprar (usar 95% del efectivo disponible)
-        cantidad_activo = calcular_tamaño_posicion(info_cuenta, precio_actual, porcentaje_cash=0.95)
+        # Calcular cantidad a comprar usando Smart Scale (gestión dinámica de capital)
+        cantidad_activo = calcular_tamaño_posicion(info_cuenta, precio_actual)
         
         if cantidad_activo is None or cantidad_activo <= 0:
             logger.error("[TRADE] ❌ No se pudo calcular cantidad válida para compra")
             return False
+        
+        # CRÍTICO: Cancelar órdenes existentes antes de crear nuevas para liberar saldo bloqueado
+        logger.info(f"[TRADE] Cancelando órdenes existentes para {ticker} antes de comprar...")
+        cancelar_ordenes_existentes(alpaca, ticker)
         
         # Ejecutar orden de compra
         resultado = alpaca.enviar_orden_mercado(ticker, cantidad_activo, 'buy')
@@ -295,6 +393,10 @@ def ejecutar_venta(alpaca: AlpacaConnection, ticker: str, precio_actual: float,
         
         cantidad_venta = float(posicion_actual['qty'])
         logger.info(f"[TRADE] Cantidad a vender: {cantidad_venta:.8f} {ticker}")
+        
+        # CRÍTICO: Cancelar órdenes existentes antes de crear nuevas para liberar saldo bloqueado
+        logger.info(f"[TRADE] Cancelando órdenes existentes para {ticker} antes de vender...")
+        cancelar_ordenes_existentes(alpaca, ticker)
         
         # Ejecutar orden de venta
         resultado = alpaca.enviar_orden_mercado(ticker, cantidad_venta, 'sell')

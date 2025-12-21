@@ -46,7 +46,11 @@ ASSETS_DIRS = [
 DEFAULT_STRATEGY = 'btc_swing_v1'
 
 # Hora de ejecución diaria (UTC)
-HORA_EJECUCION = "00:10"
+# 15:30 ET (Eastern Time) = 19:30 UTC (durante horario de verano EDT)
+# 15:30 ET (Eastern Time) = 20:30 UTC (durante horario estándar EST)
+# Usamos 19:30 UTC para operar al cierre de mercado (15:30 ET durante horario de verano)
+# NOTA: Durante horario estándar (nov-mar), ajustar manualmente a 20:30 UTC si es necesario
+HORA_EJECUCION = "19:30"
 
 
 # ============================================================================
