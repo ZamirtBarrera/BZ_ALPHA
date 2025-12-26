@@ -100,6 +100,3 @@ TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
 
 
 
-
-
-

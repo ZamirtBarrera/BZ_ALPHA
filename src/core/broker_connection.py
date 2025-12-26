@@ -541,11 +541,34 @@ class AlpacaConnection:
                 logger.error("[ALPACA] No hay conexión activa con Alpaca")
                 return None
             
-            # Obtener todas las órdenes pendientes
-            ordenes = self.trading_client.get_orders(
-                status='open',  # Solo órdenes abiertas/pendientes
+            # Importar clases necesarias para el SDK moderno
+            from alpaca.trading.requests import GetOrdersRequest
+            from alpaca.trading.enums import QueryOrderStatus
+            
+            # Convertir ticker al formato de Alpaca si se proporciona
+            ticker_alpaca = None
+            if ticker:
+                # Detectar tipo de activo
+                es_crypto = self._es_crypto(ticker)
+                if es_crypto:
+                    # Crypto: BTC-USD -> BTCUSD (sin guiones ni slashes)
+                    ticker_alpaca = ticker.replace('-', '').replace('/', '')
+                else:
+                    # Stock: AAPL -> AAPL (directo, en mayúsculas)
+                    ticker_alpaca = ticker.upper()
+            
+            # Crear request usando GetOrdersRequest (sintaxis moderna del SDK)
+            request_params = GetOrdersRequest(
+                status=QueryOrderStatus.OPEN,  # Solo órdenes abiertas/pendientes
                 limit=100  # Límite de órdenes a obtener
             )
+            
+            # Si se especificó un ticker, agregarlo al request
+            if ticker_alpaca:
+                request_params.symbols = [ticker_alpaca]
+            
+            # Obtener órdenes usando el request
+            ordenes = self.trading_client.get_orders(filter=request_params)
             
             ordenes_info = []
             for orden in ordenes:

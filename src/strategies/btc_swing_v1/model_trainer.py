@@ -4,13 +4,12 @@ Módulo para entrenar modelos de machine learning.
 """
 
 import pandas as pd
-import numpy as np
 import joblib
 import os
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 from sklearn.metrics import accuracy_score, classification_report
-from typing import Optional, Tuple, Dict, List, Union
+from typing import Optional, Dict, List, Union
 import xgboost as xgb
 from src.core.logger_config import get_logger
 
@@ -63,18 +62,52 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             logger.error("[ERROR] No hay datos válidos para entrenar")
             return None
         
+        # Verificar distribución de clases para clasificación ternaria
+        clases_unicas = sorted(y_train.unique())
+        logger.info(f"[MODEL] Clases detectadas en el target: {clases_unicas}")
+        logger.info("[MODEL] Distribución de clases:")
+        for clase in clases_unicas:
+            count = (y_train == clase).sum()
+            porcentaje = count / len(y_train) * 100
+            clase_nombre = {0: "Neutral", 1: "Long", 2: "Short"}.get(clase, f"Clase_{clase}")
+            logger.info(f"        - {clase_nombre} ({clase}): {count} ({porcentaje:.1f}%)")
+        
+        # Calcular pesos de clases para favorecer Long y Short sobre Neutral (Configuración Agresiva V2)
+        # El peso se calcula como: total_samples / (n_classes * samples_per_class)
+        # Ajustamos para dar más peso a Long (1) y Short (2) que a Neutral (0)
+        total_samples = len(y_train)
+        n_clases = len(clases_unicas)
+        class_weights = {}
+        for clase in clases_unicas:
+            samples_clase = (y_train == clase).sum()
+            if samples_clase > 0:
+                peso_base = total_samples / (n_clases * samples_clase)
+                # Ajuste agresivo: Neutral tiene peso 1.0, Long y Short tienen peso 1.5x
+                if clase == 0:  # Neutral
+                    class_weights[clase] = 1.0
+                else:  # Long o Short
+                    class_weights[clase] = peso_base * 1.5
+            else:
+                class_weights[clase] = 1.0
+        
+        logger.info("[MODEL] Pesos de clases calculados (favoreciendo Long/Short):")
+        for clase, peso in class_weights.items():
+            clase_nombre = {0: "Neutral", 1: "Long", 2: "Short"}.get(clase, f"Clase_{clase}")
+            logger.info(f"        - {clase_nombre}: {peso:.3f}")
+        
         # Crear y entrenar el modelo XGBoost
-        # Versión v3.5 (OPTIMIZACIÓN MULTI-OBJETIVO): Hiperparámetros optimizados por Optuna
-        # Usar parámetros optimizados si están disponibles, sino usar valores por defecto
+        # Configuración Agresiva V2: Hiperparámetros optimizados para aumentar frecuencia de operaciones
+        # Objetivo: Reducir Profit Factor de 4.37 a 2.0-2.5 capturando más movimientos
         if params_optimizados is not None:
             logger.info("[MODEL] ✅ Usando hiperparámetros OPTIMIZADOS por Optuna:")
             for param, value in params_optimizados.items():
                 logger.info(f"[MODEL]    - {param}: {value}")
             
-            # Parámetros fijos que siempre deben estar presentes
+            # Parámetros fijos para clasificación multiclase (Configuración Agresiva V2)
             params_fijos = {
-                'objective': 'binary:logistic',
-                'eval_metric': 'logloss',
+                'objective': 'multi:softmax',
+                'num_class': 3,
+                'eval_metric': 'mlogloss',
                 'random_state': 42,
                 'n_jobs': -1
             }
@@ -86,32 +119,49 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             print(f"DEBUG: Parámetros FINALES pasados a XGBoost: {params_finales}") # Línea de Debug Temporal
             modelo = xgb.XGBClassifier(**params_finales)
         else:
-            # Parámetros por defecto si no hay optimización
-            logger.warning("[MODEL] ⚠️ Usando hiperparámetros POR DEFECTO (NO optimizados):")
+            # Configuración Agresiva V2: Hiperparámetros por defecto optimizados para mayor agresividad
+            logger.warning("[MODEL] ⚠️ Usando hiperparámetros POR DEFECTO - Configuración Agresiva V2:")
             default_params = {
                 'n_estimators': 100,
-                'max_depth': 5,
+                'max_depth': 8,  # Aumentado de 5 a 8 para detectar patrones más complejos
                 'learning_rate': 0.1,
-                'subsample': 0.8,
-                'colsample_bytree': 0.8
+                'subsample': 0.9,  # Aumentado de 0.8 a 0.9 para usar más información
+                'colsample_bytree': 0.9,  # Aumentado de 0.8 a 0.9 para usar más features
+                'gamma': 0.1,  # Reducido para ser menos estricto al dividir nodos
+                'min_child_weight': 1,  # Reducido para permitir entrar con menos confirmación
+                'reg_alpha': 0.1,  # Regularización L1 ligera
+                'reg_lambda': 1.0  # Regularización L2 estándar
             }
             for param, value in default_params.items():
                 logger.info(f"[MODEL]    - {param}: {value}")
             
             modelo = xgb.XGBClassifier(
                 n_estimators=100,
-                max_depth=5,
+                max_depth=8,  # Configuración Agresiva V2: Aumentado para detectar patrones más complejos
                 learning_rate=0.1,
-                subsample=0.8,
-                colsample_bytree=0.8,
-                objective='binary:logistic',
-                eval_metric='logloss',
+                subsample=0.9,  # Configuración Agresiva V2: Usar más información disponible
+                colsample_bytree=0.9,  # Configuración Agresiva V2: Usar más features
+                gamma=0.1,  # Configuración Agresiva V2: Menos estricto al dividir nodos
+                min_child_weight=1,  # Configuración Agresiva V2: Permitir patrones con menos confirmación
+                reg_alpha=0.1,  # Configuración Agresiva V2: Regularización L1 ligera
+                reg_lambda=1.0,  # Configuración Agresiva V2: Regularización L2 estándar
+                objective='multi:softmax',
+                num_class=3,
+                eval_metric='mlogloss',
                 random_state=42,
                 n_jobs=-1
             )
         
-        logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo...")
-        modelo.fit(X_train, y_train)
+        # Aplicar pesos de clases si el modelo lo soporta
+        # XGBoost usa sample_weight en fit() en lugar de class_weight
+        try:
+            sample_weights = y_train.map(class_weights).values
+            logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo con pesos de clases...")
+            modelo.fit(X_train, y_train, sample_weight=sample_weights)
+        except Exception as e:
+            logger.warning(f"[WARNING] No se pudieron aplicar pesos de clases: {str(e)}")
+            logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo sin pesos...")
+            modelo.fit(X_train, y_train)
         
         # Calcular accuracy en el conjunto de entrenamiento
         y_pred_train = modelo.predict(X_train)
@@ -120,11 +170,28 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         logger.info(f"[MODEL] ✅ XGBoost entrenado con {len(X_train)} muestras")
         logger.info(f"[MODEL] Accuracy en entrenamiento: {accuracy_train:.4f}")
         
+        # Mostrar reporte de clasificación para las 3 clases
+        try:
+            report = classification_report(y_train, y_pred_train, 
+                                         target_names=['Neutral', 'Long', 'Short'],
+                                         output_dict=True, zero_division=0)
+            logger.info("[MODEL] 📊 Métricas por clase (Configuración Agresiva V2):")
+            for clase in ['Neutral', 'Long', 'Short']:
+                if clase in report:
+                    precision = report[clase]['precision']
+                    recall = report[clase]['recall']
+                    f1 = report[clase]['f1-score']
+                    support = report[clase]['support']
+                    logger.info(f"        - {clase}: Precision={precision:.3f}, Recall={recall:.3f}, F1={f1:.3f}, Support={int(support)}")
+        except Exception as e:
+            logger.warning(f"[WARNING] No se pudo generar reporte detallado: {str(e)}")
+        
         # Verificar y loggear los hiperparámetros que realmente se usaron
         logger.info("[MODEL] 📋 Hiperparámetros realmente utilizados en el entrenamiento:")
         params_usados = modelo.get_params()
         params_clave = ['n_estimators', 'max_depth', 'learning_rate', 'subsample', 
-                        'colsample_bytree', 'min_child_weight', 'gamma', 'reg_alpha', 'reg_lambda']
+                        'colsample_bytree', 'min_child_weight', 'gamma', 'reg_alpha', 'reg_lambda',
+                        'objective', 'num_class']
         for param in params_clave:
             if param in params_usados:
                 logger.info(f"[MODEL]    - {param}: {params_usados[param]}")
@@ -208,8 +275,12 @@ def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict,
         
         logger.info(f"[OPTIM] Tamaño del conjunto de optimización: {len(X)} muestras")
         logger.info("[OPTIM] Distribución de clases:")
-        logger.info(f"        - Clase 0 (No comprar): {(y == 0).sum()} ({(y == 0).sum()/len(y)*100:.1f}%)")
-        logger.info(f"        - Clase 1 (Comprar): {(y == 1).sum()} ({(y == 1).sum()/len(y)*100:.1f}%)")
+        clases_unicas = sorted(y.unique())
+        for clase in clases_unicas:
+            count = (y == clase).sum()
+            porcentaje = count / len(y) * 100
+            clase_nombre = {0: "Neutral", 1: "Long", 2: "Short"}.get(clase, f"Clase_{clase}")
+            logger.info(f"        - {clase_nombre} ({clase}): {count} ({porcentaje:.1f}%)")
         
         # Configurar GridSearchCV con TimeSeriesSplit
         # TimeSeriesSplit respeta el orden temporal de los datos
@@ -331,41 +402,73 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             logger.error("[ERROR] No hay datos válidos para entrenar")
             return None
         
+        # Verificar distribución de clases para clasificación ternaria
+        clases_unicas = sorted(y_train.unique())
+        logger.info(f"[MODEL] Clases detectadas en el target: {clases_unicas}")
+        logger.info("[MODEL] Distribución de clases:")
+        for clase in clases_unicas:
+            count = (y_train == clase).sum()
+            porcentaje = count / len(y_train) * 100
+            clase_nombre = {0: "Neutral", 1: "Long", 2: "Short"}.get(clase, f"Clase_{clase}")
+            logger.info(f"        - {clase_nombre} ({clase}): {count} ({porcentaje:.1f}%)")
+        
+        # Calcular pesos de clases para favorecer Long y Short sobre Neutral (Configuración Agresiva V2)
+        total_samples = len(y_train)
+        n_clases = len(clases_unicas)
+        class_weights_dict = {}
+        for clase in clases_unicas:
+            samples_clase = (y_train == clase).sum()
+            if samples_clase > 0:
+                peso_base = total_samples / (n_clases * samples_clase)
+                # Ajuste agresivo: Neutral tiene peso 1.0, Long y Short tienen peso 1.5x
+                if clase == 0:  # Neutral
+                    class_weights_dict[clase] = 1.0
+                else:  # Long o Short
+                    class_weights_dict[clase] = peso_base * 1.5
+            else:
+                class_weights_dict[clase] = 1.0
+        
+        logger.info("[MODEL] Pesos de clases calculados (favoreciendo Long/Short):")
+        for clase, peso in class_weights_dict.items():
+            clase_nombre = {0: "Neutral", 1: "Long", 2: "Short"}.get(clase, f"Clase_{clase}")
+            logger.info(f"        - {clase_nombre}: {peso:.3f}")
+        
         # Usar parámetros optimizados si están disponibles, sino usar valores por defecto
+        # Configuración Agresiva V2: Hiperparámetros optimizados para aumentar frecuencia de operaciones
         if params_optimizados is not None:
             logger.info("[MODEL] ✅ Usando hiperparámetros OPTIMIZADOS:")
             for param, value in params_optimizados.items():
                 logger.info(f"[MODEL]    - {param}: {value}")
             
             modelo = RandomForestClassifier(
-                n_estimators=params_optimizados.get('n_estimators', 100),
+                n_estimators=params_optimizados.get('n_estimators', 200),  # Configuración Agresiva V2: Aumentado a 200
                 max_depth=params_optimizados.get('max_depth', 8),
-                min_samples_leaf=params_optimizados.get('min_samples_leaf', 5),
+                min_samples_leaf=params_optimizados.get('min_samples_leaf', 2),  # Configuración Agresiva V2: Reducido a 2
                 max_features=params_optimizados.get('max_features', 'sqrt'),
                 random_state=42,
                 n_jobs=-1,
-                class_weight='balanced'
+                class_weight=class_weights_dict  # Configuración Agresiva V2: Pesos personalizados
             )
         else:
-            # Parámetros por defecto originales
-            logger.warning("[MODEL] ⚠️ Usando hiperparámetros POR DEFECTO:")
+            # Configuración Agresiva V2: Parámetros por defecto optimizados para mayor agresividad
+            logger.warning("[MODEL] ⚠️ Usando hiperparámetros POR DEFECTO - Configuración Agresiva V2:")
             default_params = {
-                'n_estimators': 100,
+                'n_estimators': 200,  # Configuración Agresiva V2: Aumentado de 100 a 200 para reducir varianza
                 'max_depth': 8,
                 'min_samples_split': 10,
-                'min_samples_leaf': 5
+                'min_samples_leaf': 2  # Configuración Agresiva V2: Reducido de 5 a 2 para ajustes más finos
             }
             for param, value in default_params.items():
                 logger.info(f"[MODEL]    - {param}: {value}")
             
             modelo = RandomForestClassifier(
-                n_estimators=100,
+                n_estimators=200,  # Configuración Agresiva V2: Aumentado para reducir varianza en decisiones agresivas
                 max_depth=8,
                 min_samples_split=10,
-                min_samples_leaf=5,
+                min_samples_leaf=2,  # Configuración Agresiva V2: Reducido para permitir ajustes más finos
                 random_state=42,
                 n_jobs=-1,
-                class_weight='balanced'
+                class_weight=class_weights_dict  # Configuración Agresiva V2: Pesos personalizados para favorecer Long/Short
             )
         
         logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo...")
@@ -377,6 +480,22 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         
         logger.info(f"[MODEL] ✅ Modelo RandomForest entrenado con {len(X_train)} muestras")
         logger.info(f"[MODEL] Accuracy en entrenamiento: {accuracy_train:.4f}")
+        
+        # Mostrar reporte de clasificación para las 3 clases
+        try:
+            report = classification_report(y_train, y_pred_train, 
+                                         target_names=['Neutral', 'Long', 'Short'],
+                                         output_dict=True, zero_division=0)
+            logger.info("[MODEL] 📊 Métricas por clase (Configuración Agresiva V2):")
+            for clase in ['Neutral', 'Long', 'Short']:
+                if clase in report:
+                    precision = report[clase]['precision']
+                    recall = report[clase]['recall']
+                    f1 = report[clase]['f1-score']
+                    support = report[clase]['support']
+                    logger.info(f"        - {clase}: Precision={precision:.3f}, Recall={recall:.3f}, F1={f1:.3f}, Support={int(support)}")
+        except Exception as e:
+            logger.warning(f"[WARNING] No se pudo generar reporte detallado: {str(e)}")
         
         # Verificar y loggear los hiperparámetros que realmente se usaron
         logger.info("[MODEL] 📋 Hiperparámetros realmente utilizados en el entrenamiento:")
