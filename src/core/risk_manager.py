@@ -136,3 +136,5 @@ def calcular_tamano_posicion(total_equity: float) -> float:
         logger.error(traceback.format_exc())
         return 0.0
 
+
+
