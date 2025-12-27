@@ -139,3 +139,4 @@ def calcular_tamano_posicion(total_equity: float) -> float:
 
 
 
+
