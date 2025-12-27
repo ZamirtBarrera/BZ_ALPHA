@@ -716,6 +716,51 @@ class AlpacaConnection:
             import traceback
             logger.debug(traceback.format_exc())
             return False
+    
+    def get_clock(self) -> Optional[Dict[str, Any]]:
+        """
+        Obtiene el estado del reloj del mercado (si está abierto o cerrado).
+        
+        Este método es útil para verificar si el mercado de acciones está abierto
+        antes de intentar operar. Las criptomonedas operan 24/7, por lo que este
+        método solo es relevante para acciones.
+        
+        Returns:
+            Diccionario con información del reloj del mercado:
+            {
+                'is_open': bool,  # True si el mercado está abierto
+                'next_open': datetime,  # Próxima apertura del mercado
+                'next_close': datetime,  # Próximo cierre del mercado
+                'timestamp': datetime  # Timestamp actual del reloj
+            }
+            O None si hay error
+        """
+        try:
+            if not self.esta_conectado():
+                logger.error("[ALPACA] No hay conexión activa con Alpaca")
+                return None
+            
+            # Obtener el reloj del mercado usando trading_client
+            clock = self.trading_client.get_clock()
+            
+            info_clock = {
+                'is_open': clock.is_open,
+                'next_open': clock.next_open,
+                'next_close': clock.next_close,
+                'timestamp': clock.timestamp
+            }
+            
+            logger.debug(f"[ALPACA] Estado del mercado: {'ABIERTO' if clock.is_open else 'CERRADO'}")
+            if not clock.is_open:
+                logger.debug(f"[ALPACA] Próxima apertura: {clock.next_open}")
+            
+            return info_clock
+            
+        except Exception as e:
+            logger.error(f"[ALPACA] ❌ Error obteniendo reloj del mercado: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
+            return None
 
 
 # Función de utilidad para probar la conexión

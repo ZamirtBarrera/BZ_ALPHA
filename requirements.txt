@@ -11,3 +11,4 @@ python-dotenv
 alpaca-py
 schedule
 optuna
+pytz

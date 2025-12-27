@@ -435,3 +435,9 @@ def ejecutar_venta(alpaca: AlpacaConnection, ticker: str, precio_actual: float,
 
 
 
+
+
+
+
+
+

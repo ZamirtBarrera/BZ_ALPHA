@@ -11,13 +11,13 @@ __pycache__/
 # Carpetas de archivos generados por BZ Alpha
 logs/
 charts/
-models/
+# models/
 reports/
 
 # Archivos de datos, caché y logs (ignorar TODOS los CSV y logs en cualquier lugar)
 *.csv
 *.log
-*.joblib
+# *.joblib
 *.sqlite
 
 # Archivos de sistema y configuración de IDE
