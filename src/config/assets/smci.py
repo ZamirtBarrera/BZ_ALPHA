@@ -1,6 +1,6 @@
 """
-BZ Alpha - Configuración para AMZN
-Configuración del activo AMZN.
+BZ Alpha - Configuración para SMCI
+Configuración del activo SMCI (Super Micro Computer).
 """
 
 from datetime import datetime
@@ -10,7 +10,7 @@ from datetime import datetime
 # ============================================================================
 
 # Activo financiero a analizar
-TICKER = 'AMZN'
+TICKER = 'SMCI'
 
 # Rango de fechas para análisis histórico
 FECHA_INICIO = '2020-01-01'
@@ -76,19 +76,20 @@ TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
 # CONFIGURACIÓN DE HIPERPARÁMETROS DEL MODELO (INYECCIÓN DE DEPENDENCIAS)
 # ============================================================================
 
-# PERFIL C: Ultra-Conservador (Sniper Mode)
-# Diseñado para Stocks con mucho ruido lateral.
-# Prioriza la precisión sobre la cantidad de operaciones.
+# PERFIL E: Momentum Sniper (High Conviction)
+# Objetivo: Filtrar ruido y solo entrar en tendencias fuertes.
+# Aumentamos min_child_weight y gamma para reducir falsos positivos.
 MODEL_PARAMS = {
-    'n_estimators': 1000,       # Muchos árboles para suavizar la decisión
-    'max_depth': 6,             # Profundidad media (ni muy simple, ni muy compleja)
-    'learning_rate': 0.005,     # Aprendizaje MUY lento para evitar falsos positivos
-    'subsample': 0.5,           # Usa solo el 50% de datos por árbol (reduce varianza)
-    'colsample_bytree': 0.5,    # Usa solo 50% de features por árbol
-    'min_child_weight': 5,      # CRÍTICO: Exige mucha confirmación para crear una rama
-    'gamma': 0.2,               # Mínima reducción de pérdida requerida
-    'reg_alpha': 1.0,           # Regularización L1 (Lasso) fuerte para limpiar ruido
-    'reg_lambda': 2.0,          # Regularización L2 (Ridge) fuerte
+    'n_estimators': 2000,       # Suficientes árboles para aprender
+    'max_depth': 8,             # Profundidad media-alta para capturar patrones de volatilidad
+    'learning_rate': 0.01,      # Aprendizaje controlado
+    'subsample': 0.7,           # Reducimos un poco para evitar overfitting
+    'colsample_bytree': 0.7,    # No usar todas las features siempre (fuerza robustez)
+    'min_child_weight': 10,     # <--- CAMBIO CLAVE: Exige mucha confirmación (antes era 3 o 5)
+    'gamma': 0.3,               # <--- CAMBIO CLAVE: Penalización por complejidad (filtra ruido)
+    'reg_alpha': 1.0,           # Limpieza L1
+    'reg_lambda': 2.0,          # Limpieza L2
     'random_state': 42,
-    'scale_pos_weight': 1       # Balance neutro
+    'scale_pos_weight': 1
 }
+
