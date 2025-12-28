@@ -46,6 +46,8 @@ El backtester ajusta el tamaño de posición dinámicamente:
 """
 
 import pandas as pd
+import matplotlib
+matplotlib.use('Agg')  # <--- FIX: Fuerza modo sin interfaz gráfica para evitar errores de hilos
 import matplotlib.pyplot as plt
 from datetime import datetime, timedelta
 from typing import Optional, Tuple

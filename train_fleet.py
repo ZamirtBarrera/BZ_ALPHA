@@ -3,6 +3,10 @@ BZ Alpha - Entrenador de Flota de Modelos (MLOps)
 Script maestro para entrenar modelos de Machine Learning para múltiples activos de forma desatendida.
 """
 
+# FIX: Configurar backend de Matplotlib ANTES de cualquier importación que lo use
+import matplotlib
+matplotlib.use('Agg')  # <--- FIX: Fuerza modo sin interfaz gráfica para evitar errores de hilos
+
 import os
 import subprocess
 import sys
@@ -88,6 +92,13 @@ def scan_asset_files(assets_dir: Path) -> List[str]:
     """
     asset_files = []
     
+    # Lista esperada de activos para validación (20 activos totales)
+    ACTIVOS_ESPERADOS = [
+        'ada_usd', 'aapl', 'amd', 'avax_usd', 'bnb_usd', 'btc_usd',
+        'coin', 'doge_usd', 'eth_usd', 'link_usd', 'ltc_usd', 'mara',
+        'meta', 'mstr', 'nvda', 'pltr', 'smci', 'sol_usd', 'tsla', 'xrp_usd'
+    ]
+    
     # Buscar todos los archivos .py
     for file_path in assets_dir.glob('*.py'):
         filename = file_path.stem  # Nombre sin extensión
@@ -101,7 +112,18 @@ def scan_asset_files(assets_dir: Path) -> List[str]:
     # Ordenar alfabéticamente
     asset_files.sort()
     
+    # Validación: verificar que los activos esperados estén presentes
+    faltantes = set(ACTIVOS_ESPERADOS) - set(asset_files)
+    if faltantes:
+        logger.warning(f"[FLEET] ⚠️ Activos esperados no encontrados: {sorted(faltantes)}")
+    
+    extras = set(asset_files) - set(ACTIVOS_ESPERADOS)
+    if extras:
+        logger.info(f"[FLEET] ℹ️ Activos adicionales encontrados: {sorted(extras)}")
+    
     logger.info(f"[FLEET] 📁 Archivos de configuración encontrados: {len(asset_files)}")
+    logger.info(f"[FLEET] 📋 Activos detectados: {', '.join(sorted(asset_files))}")
+    
     return asset_files
 
 

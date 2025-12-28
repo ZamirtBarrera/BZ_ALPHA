@@ -76,12 +76,19 @@ TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
 # CONFIGURACIÓN DE HIPERPARÁMETROS DEL MODELO (INYECCIÓN DE DEPENDENCIAS)
 # ============================================================================
 
-# Perfil A: Cripto Agresivo (Fast Track - Omite Optuna)
+# Perfil E: Momentum Sniper
+# Optimizado para activos con Profit Factor < 2.0
+# Diseñado para filtrar ruido y capturar solo señales de momentum claras
 MODEL_PARAMS = {
-    'n_estimators': 100,        # Árboles rápidos
-    'max_depth': 4,             # Poca profundidad (evita ruido)
-    'learning_rate': 0.05,      # Aprendizaje rápido
-    'subsample': 0.8,
-    'colsample_bytree': 0.8,
-    'random_state': 42
+    'n_estimators': 2000,
+    'max_depth': 8,
+    'learning_rate': 0.01,
+    'subsample': 0.7,
+    'colsample_bytree': 0.7,
+    'min_child_weight': 10,  # Filtro de ruido fuerte
+    'gamma': 0.3,            # Solo entradas claras
+    'reg_alpha': 1.0,
+    'reg_lambda': 2.0,
+    'random_state': 42,
+    'scale_pos_weight': 1
 }

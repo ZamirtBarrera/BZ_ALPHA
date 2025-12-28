@@ -1,6 +1,6 @@
 """
 BZ Alpha - Configuración para MARA
-Configuración del activo MARA (Marathon Digital).
+Configuración del activo MARA.
 """
 
 from datetime import datetime
@@ -13,7 +13,7 @@ from datetime import datetime
 TICKER = 'MARA'
 
 # Rango de fechas para análisis histórico
-FECHA_INICIO = '2020-01-01'
+FECHA_INICIO = '2017-01-01'
 FECHA_FIN = datetime.now().strftime('%Y-%m-%d')
 
 # ============================================================================
@@ -76,19 +76,19 @@ TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
 # CONFIGURACIÓN DE HIPERPARÁMETROS DEL MODELO (INYECCIÓN DE DEPENDENCIAS)
 # ============================================================================
 
-# PERFIL E: Momentum Sniper (High Conviction)
-# Objetivo: Filtrar ruido y solo entrar en tendencias fuertes.
-# Aumentamos min_child_weight y gamma para reducir falsos positivos.
+# Perfil E: Momentum Sniper
+# Optimizado para activos con alta volatilidad y momentum
+# Diseñado para filtrar ruido y capturar solo señales de momentum claras
 MODEL_PARAMS = {
-    'n_estimators': 2000,       # Suficientes árboles para aprender
-    'max_depth': 8,             # Profundidad media-alta para capturar patrones de volatilidad
-    'learning_rate': 0.01,      # Aprendizaje controlado
-    'subsample': 0.7,           # Reducimos un poco para evitar overfitting
-    'colsample_bytree': 0.7,    # No usar todas las features siempre (fuerza robustez)
-    'min_child_weight': 10,     # <--- CAMBIO CLAVE: Exige mucha confirmación (antes era 3 o 5)
-    'gamma': 0.3,               # <--- CAMBIO CLAVE: Penalización por complejidad (filtra ruido)
-    'reg_alpha': 1.0,           # Limpieza L1
-    'reg_lambda': 2.0,          # Limpieza L2
+    'n_estimators': 2000,
+    'max_depth': 8,
+    'learning_rate': 0.01,
+    'subsample': 0.7,
+    'colsample_bytree': 0.7,
+    'min_child_weight': 10,  # Filtro de ruido fuerte
+    'gamma': 0.3,            # Solo entradas claras
+    'reg_alpha': 1.0,
+    'reg_lambda': 2.0,
     'random_state': 42,
     'scale_pos_weight': 1
 }

@@ -5,6 +5,10 @@ Script maestro para auditar el rendimiento de todos los modelos entrenados.
 Ejecuta backtesting para cada activo y genera un reporte consolidado.
 """
 
+# FIX: Configurar backend de Matplotlib ANTES de cualquier importación que lo use
+import matplotlib
+matplotlib.use('Agg')  # <--- FIX: Fuerza modo sin interfaz gráfica para evitar errores de hilos
+
 import os
 import sys
 import importlib
@@ -45,13 +49,33 @@ def find_assets_directory() -> Optional[Path]:
 def scan_asset_files(assets_dir: Path) -> List[str]:
     """Escanea el directorio de activos y extrae los nombres."""
     asset_files = []
+    
+    # Lista esperada de activos para validación (20 activos totales)
+    ACTIVOS_ESPERADOS = [
+        'ada_usd', 'aapl', 'amd', 'avax_usd', 'bnb_usd', 'btc_usd',
+        'coin', 'doge_usd', 'eth_usd', 'link_usd', 'ltc_usd', 'mara',
+        'meta', 'mstr', 'nvda', 'pltr', 'smci', 'sol_usd', 'tsla', 'xrp_usd'
+    ]
+    
     for file_path in assets_dir.glob('*.py'):
         filename = file_path.stem
         if filename == '__init__':
             continue
         asset_files.append(filename)
     asset_files.sort()
+    
+    # Validación: verificar que los activos esperados estén presentes
+    faltantes = set(ACTIVOS_ESPERADOS) - set(asset_files)
+    if faltantes:
+        logger.warning(f"[AUDIT] ⚠️ Activos esperados no encontrados: {sorted(faltantes)}")
+    
+    extras = set(asset_files) - set(ACTIVOS_ESPERADOS)
+    if extras:
+        logger.info(f"[AUDIT] ℹ️ Activos adicionales encontrados: {sorted(extras)}")
+    
     logger.info(f"[AUDIT] 📁 Archivos de configuración encontrados: {len(asset_files)}")
+    logger.info(f"[AUDIT] 📋 Activos detectados: {', '.join(sorted(asset_files))}")
+    
     return asset_files
 
 
