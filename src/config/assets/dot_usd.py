@@ -1,6 +1,6 @@
 """
-BZ Alpha - Configuración para LTC
-Configuración del activo LTC/USD.
+BZ Alpha - Configuración para DOT
+Configuración del activo DOT/USD (Polkadot - Volatilidad Media/Alta).
 """
 
 from datetime import datetime
@@ -10,10 +10,10 @@ from datetime import datetime
 # ============================================================================
 
 # Activo financiero a analizar
-TICKER = 'LTC-USD'
+TICKER = 'DOT-USD'
 
 # Rango de fechas para análisis histórico
-FECHA_INICIO = '2018-01-01'
+FECHA_INICIO = '2017-01-01'
 FECHA_FIN = datetime.now().strftime('%Y-%m-%d')
 
 # ============================================================================
@@ -76,19 +76,16 @@ TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
 # CONFIGURACIÓN DE HIPERPARÁMETROS DEL MODELO (INYECCIÓN DE DEPENDENCIAS)
 # ============================================================================
 
-# Perfil E: Momentum Sniper
-# Optimizado para activos con Profit Factor < 2.0
-# Diseñado para filtrar ruido y capturar solo señales de momentum claras
+# Configuración Volatilidad Media/Alta
+# Optimizado para cobertura (Hedge) en mercados bajistas
 MODEL_PARAMS = {
-    'n_estimators': 2000,
-    'max_depth': 8,
-    'learning_rate': 0.01,
-    'subsample': 0.7,
-    'colsample_bytree': 0.7,
-    'min_child_weight': 10,  # Filtro de ruido fuerte
-    'gamma': 0.3,            # Solo entradas claras
-    'reg_alpha': 1.0,
-    'reg_lambda': 2.0,
-    'random_state': 42,
-    'scale_pos_weight': 1
+    'n_estimators': 1000,
+    'learning_rate': 0.02,
+    'max_depth': 7,
+    'subsample': 0.8,
+    'colsample_bytree': 0.8,
+    'min_child_weight': 5,
+    'gamma': 0.1,
+    'random_state': 42
 }
+

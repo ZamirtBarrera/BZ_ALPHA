@@ -76,19 +76,19 @@ TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
 # CONFIGURACIÓN DE HIPERPARÁMETROS DEL MODELO (INYECCIÓN DE DEPENDENCIAS)
 # ============================================================================
 
-# Perfil E: Momentum Sniper
-# Optimizado para activos con alta volatilidad y momentum
-# Diseñado para filtrar ruido y capturar solo señales de momentum claras
+# Perfil E - High Precision (Francotirador)
+# Optimizado para activos con bajo rendimiento
+# Diseñado para detectar patrones sutiles y filtrar ruido agresivamente
 MODEL_PARAMS = {
-    'n_estimators': 2000,
-    'max_depth': 8,
-    'learning_rate': 0.01,
-    'subsample': 0.7,
-    'colsample_bytree': 0.7,
-    'min_child_weight': 10,  # Filtro de ruido fuerte
-    'gamma': 0.3,            # Solo entradas claras
+    'n_estimators': 3000,
+    'max_depth': 9,
+    'learning_rate': 0.005,      # Aprendizaje muy fino
+    'subsample': 0.6,
+    'colsample_bytree': 0.6,
+    'min_child_weight': 15,      # FILTRO CLAVE: Ignora ruido de mercado
+    'gamma': 0.4,                # UMBRAL ALTO: Solo entradas claras
     'reg_alpha': 1.0,
-    'reg_lambda': 2.0,
+    'reg_lambda': 3.0,
     'random_state': 42,
     'scale_pos_weight': 1
 }

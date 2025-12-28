@@ -94,9 +94,10 @@ def scan_asset_files(assets_dir: Path) -> List[str]:
     
     # Lista esperada de activos para validación (20 activos totales)
     ACTIVOS_ESPERADOS = [
-        'ada_usd', 'aapl', 'amd', 'avax_usd', 'bnb_usd', 'btc_usd',
-        'coin', 'doge_usd', 'eth_usd', 'link_usd', 'ltc_usd', 'mara',
-        'meta', 'mstr', 'nvda', 'pltr', 'smci', 'sol_usd', 'tsla', 'xrp_usd'
+        'aapl', 'ada_usd', 'amd', 'avax_usd', 'bnb_usd',
+        'btc_usd', 'coin', 'doge_usd', 'dot_usd', 'eth_usd',
+        'link_usd', 'mara', 'meta', 'mstr', 'nvda',
+        'pltr', 'smci', 'sol_usd', 'tsla', 'xrp_usd'
     ]
     
     # Buscar todos los archivos .py

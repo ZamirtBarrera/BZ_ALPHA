@@ -76,12 +76,18 @@ TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
 # CONFIGURACIÓN DE HIPERPARÁMETROS DEL MODELO (INYECCIÓN DE DEPENDENCIAS)
 # ============================================================================
 
-# Perfil A: Cripto Agresivo (Fast Track - Omite Optuna)
+# Configuración Híbrida (Fuerte pero rápida)
+# Optimizado para buscar Profit Factor > 2.0
 MODEL_PARAMS = {
-    'n_estimators': 100,        # Árboles rápidos
-    'max_depth': 4,             # Poca profundidad (evita ruido)
-    'learning_rate': 0.05,      # Aprendizaje rápido
-    'subsample': 0.8,
-    'colsample_bytree': 0.8,
-    'random_state': 42
+    'n_estimators': 2000,
+    'max_depth': 8,              # Profundidad media-alta
+    'learning_rate': 0.01,       # Aprendizaje equilibrado
+    'subsample': 0.7,
+    'colsample_bytree': 0.7,
+    'min_child_weight': 8,       # Filtro medio
+    'gamma': 0.1,                # Poca barrera, queremos que opere
+    'reg_alpha': 0.5,
+    'reg_lambda': 1.5,
+    'random_state': 42,
+    'scale_pos_weight': 1
 }
