@@ -20,7 +20,8 @@ logger = get_logger()
 def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_fin_train: str,
                            params_optimizados: Optional[Dict] = None,
                            features: Optional[List[str]] = None,
-                           target: str = 'Target') -> Optional[xgb.XGBClassifier]:
+                           target: str = 'Target',
+                           custom_params: Optional[Dict] = None) -> Optional[xgb.XGBClassifier]:
     """
     Entrena un XGBClassifier usando las features especificadas.
     
@@ -31,6 +32,7 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         params_optimizados: Diccionario con hiperparámetros optimizados (opcional)
         features: Lista de características a usar (requerido)
         target: Nombre de la columna objetivo (default: 'Target')
+        custom_params: Diccionario con hiperparámetros manuales (opcional). Si existe, omite Optuna.
     
     Returns:
         Modelo entrenado o None si hay error
@@ -96,9 +98,26 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             logger.info(f"        - {clase_nombre}: {peso:.3f}")
         
         # Crear y entrenar el modelo XGBoost
-        # Configuración Agresiva V2: Hiperparámetros optimizados para aumentar frecuencia de operaciones
-        # Objetivo: Reducir Profit Factor de 4.37 a 2.0-2.5 capturando más movimientos
-        if params_optimizados is not None:
+        # PRIORIDAD: custom_params > params_optimizados > default
+        if custom_params is not None:
+            logger.info("[MODEL] ⚡ Usando hiperparámetros manuales (Fast Track):")
+            for param, value in custom_params.items():
+                logger.info(f"[MODEL]    - {param}: {value}")
+            
+            # Parámetros fijos para clasificación multiclase
+            params_fijos = {
+                'objective': 'multi:softmax',
+                'num_class': 3,
+                'eval_metric': 'mlogloss',
+                'random_state': 42,
+                'n_jobs': -1
+            }
+            
+            # Combinar parámetros custom con parámetros fijos (los fijos sobrescriben si hay conflicto)
+            params_finales = {**custom_params, **params_fijos}
+            
+            modelo = xgb.XGBClassifier(**params_finales)
+        elif params_optimizados is not None:
             logger.info("[MODEL] ✅ Usando hiperparámetros OPTIMIZADOS por Optuna:")
             for param, value in params_optimizados.items():
                 logger.info(f"[MODEL]    - {param}: {value}")
@@ -115,8 +134,6 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             # Combinar parámetros optimizados con parámetros fijos (los fijos sobrescriben si hay conflicto)
             params_finales = {**params_optimizados, **params_fijos}
             
-            # CORRECCIÓN CRÍTICA: Usar **params_finales para desempaquetar TODOS los parámetros
-            print(f"DEBUG: Parámetros FINALES pasados a XGBoost: {params_finales}") # Línea de Debug Temporal
             modelo = xgb.XGBClassifier(**params_finales)
         else:
             # Configuración Agresiva V2: Hiperparámetros por defecto optimizados para mayor agresividad

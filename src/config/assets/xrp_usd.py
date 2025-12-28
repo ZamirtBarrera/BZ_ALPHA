@@ -71,3 +71,17 @@ COSTOS_TRANSACCION = 0.001  # 0.1%
 
 # Porcentaje de Trailing Stop Loss (como decimal)
 TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
+
+# ============================================================================
+# CONFIGURACIÓN DE HIPERPARÁMETROS DEL MODELO (INYECCIÓN DE DEPENDENCIAS)
+# ============================================================================
+
+# Perfil A: Cripto Agresivo (Fast Track - Omite Optuna)
+MODEL_PARAMS = {
+    'n_estimators': 100,        # Árboles rápidos
+    'max_depth': 4,             # Poca profundidad (evita ruido)
+    'learning_rate': 0.05,      # Aprendizaje rápido
+    'subsample': 0.8,
+    'colsample_bytree': 0.8,
+    'random_state': 42
+}

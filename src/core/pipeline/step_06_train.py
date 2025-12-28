@@ -51,6 +51,9 @@ def ejecutar_paso_6(
     logger.info(f"[MODEL] Período de entrenamiento: {fecha_inicio_final.date()} a {fecha_fin_final.date()}")
     logger.info(f"[MODEL] Total de registros: {len(datos_completos)}")
 
+    # Detectar si existe MODEL_PARAMS en la configuración del activo (inyección de dependencias)
+    model_params = getattr(asset_config, 'MODEL_PARAMS', None)
+
     if asset_config.MODELO_A_USAR == 'XGBoost':
         modelo_final = model_trainer.entrenar_modelo_xgboost(
             datos=datos_completos,
@@ -58,7 +61,8 @@ def ejecutar_paso_6(
             fecha_fin_train=fecha_fin_final.strftime('%Y-%m-%d'),
             params_optimizados=best_params,
             features=asset_config.FEATURES,
-            target=asset_config.TARGET
+            target=asset_config.TARGET,
+            custom_params=model_params
         )
     else:
         modelo_final = model_trainer.entrenar_modelo_ventana(

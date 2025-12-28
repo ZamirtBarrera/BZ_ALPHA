@@ -372,6 +372,10 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
     if asset_config is None:
         logger.error("[ERROR] Se requiere especificar la configuración del activo")
         return 0.0, 0.0, {}
+    
+    # Guarda de seguridad: asegurar que params_optimizados sea un diccionario iterable
+    if params_optimizados is None:
+        params_optimizados = {}
         
     # Usar el valor personalizado o el por defecto
     tsl_a_usar = tsl_valor if tsl_valor is not None else asset_config.TRAILING_STOP_PCT
@@ -405,12 +409,11 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
             usar_filtro_adx = False
             adx_threshold = 20  # Valor por defecto (no se usará si el filtro está desactivado)
         else:
-            # Obtener umbral ADX de params_optimizados o usar valor por defecto conservador
-            if params_optimizados and 'adx_threshold' in params_optimizados:
-                adx_threshold = params_optimizados['adx_threshold']
+            # Obtener umbral ADX de params_optimizados usando .get() con valor por defecto (más robusto)
+            adx_threshold = params_optimizados.get('adx_threshold', 20)
+            if 'adx_threshold' in params_optimizados:
                 logger.info(f"[BACKTEST] 📊 Filtro de Fuerza de Tendencia (ADX) activado - Umbral dinámico: {adx_threshold}")
             else:
-                adx_threshold = 20  # Valor conservador por defecto si no hay params optimizados
                 logger.info(f"[BACKTEST] 📊 Filtro de Fuerza de Tendencia (ADX) activado - Umbral por defecto: {adx_threshold}")
             usar_filtro_adx = True
         

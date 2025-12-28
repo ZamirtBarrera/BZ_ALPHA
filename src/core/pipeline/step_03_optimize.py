@@ -40,6 +40,16 @@ def ejecutar_paso_3(
     """
     logger = get_logger()
 
+    # Verificar si existe MODEL_PARAMS en la configuración del activo (inyección de dependencias)
+    model_params = getattr(asset_config, 'MODEL_PARAMS', None)
+    if model_params is not None:
+        logger.info("\n" + "=" * 60)
+        logger.info("[STEP 2.5] OPTIMIZACIÓN CON OPTUNA - OMITIDA (Fast Track)")
+        logger.info("=" * 60)
+        logger.info("[OPTIM] ⚡ Se detectó MODEL_PARAMS en la configuración del activo.")
+        logger.info("[OPTIM] ⚡ Optuna será OMITIDO - Se usarán hiperparámetros manuales en el entrenamiento.")
+        return None
+
     if datos_optimizacion is None or datos_optimizacion.empty:
         logger.error("[OPTIM] ❌ Datos insuficientes para optimización con Optuna.")
         return None

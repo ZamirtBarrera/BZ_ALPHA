@@ -71,3 +71,20 @@ COSTOS_TRANSACCION = 0.001  # 0.1%
 
 # Porcentaje de Trailing Stop Loss (como decimal)
 TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
+
+# ============================================================================
+# CONFIGURACIÓN DE HIPERPARÁMETROS DEL MODELO (INYECCIÓN DE DEPENDENCIAS)
+# ============================================================================
+
+# Perfil B: Stocks Conservador (Fast Track - Omite Optuna)
+MODEL_PARAMS = {
+    'n_estimators': 500,        # Más árboles (mayor precisión)
+    'max_depth': 8,             # Mayor profundidad (patrones complejos)
+    'learning_rate': 0.01,      # Aprendizaje lento y seguro
+    'subsample': 0.6,           # Menor muestreo para evitar overfitting
+    'colsample_bytree': 0.6,
+    'random_state': 42,
+    # Añade regularización para stocks
+    'reg_alpha': 0.1,
+    'reg_lambda': 1.0
+}

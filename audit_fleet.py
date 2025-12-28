@@ -125,10 +125,19 @@ def ejecutar_backtest_activo(asset_name: str) -> Optional[Dict]:
         features = modelo_info['features']
         metadata = modelo_info.get('metadata', {})
         
-        # Extraer best_params si están disponibles
-        best_params = metadata.get('best_params_optuna', {})
-        if 'adx_threshold' in best_params:
-            best_params = {'adx_threshold': best_params['adx_threshold']}
+        # Extraer best_params si están disponibles (manejo robusto de None)
+        best_params_raw = metadata.get('best_params_optuna')
+        if best_params_raw is None:
+            # Si no hay optimización (Fast Track), intentamos usar los hiperparámetros manuales o un dict vacío
+            best_params_raw = metadata.get('hiperparametros', {})
+        
+        # Asegurar que best_params_raw sea un diccionario iterable
+        if best_params_raw is None:
+            best_params_raw = {}
+        
+        # Extraer adx_threshold si existe, sino usar valor por defecto
+        if isinstance(best_params_raw, dict) and 'adx_threshold' in best_params_raw:
+            best_params = {'adx_threshold': best_params_raw['adx_threshold']}
         else:
             best_params = {'adx_threshold': 20}  # Valor por defecto
         
