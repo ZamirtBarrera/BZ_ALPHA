@@ -103,6 +103,12 @@ Entrena todos los modelos para los activos configurados:
 python train_fleet.py
 ```
 
+### 1.1. Entrenar la Flota de Modelos de laboratorio
+
+```bash
+python train_lab.py
+```
+
 Este comando:
 - Escanea todos los activos en `src/config/assets/`
 - Ejecuta optimización Optuna (200 trials) para cada activo
@@ -113,11 +119,21 @@ Este comando:
 **Tiempo estimado:** 2-4 horas (dependiendo del hardware)
 
 ### 2. Comandos de Analisis y Auditoría
+
+Simula las operaciones sobre los datos históricos (incluyendo los 180 días ocultos)
+y te genera la tabla de Profit Factor, Win Rate y Rendimiento.
+
 ```bash
 python audit_fleet.py
 ```
 
-### 2. Ejecutar Portafolio (Una Vez)
+### 2.2 Comandos de Analisis y Auditoría de leboratorio
+
+```bash
+python audit_lab.py
+```
+
+### 3. Ejecutar Portafolio (Una Vez)
 
 Ejecuta el trading para todos los activos una sola vez:
 
@@ -132,7 +148,7 @@ Este comando:
 - Ejecuta órdenes automáticamente (si está configurado)
 - Genera reportes consolidados
 
-### 3. Ejecutar Portafolio en Modo Loop (24/7)
+### 4. Ejecutar Portafolio en Modo Loop (24/7)
 
 Ejecuta el trading continuamente en modo bucle:
 
@@ -148,7 +164,7 @@ Este comando:
 
 **Para detener:** `Ctrl+C` o cerrar la terminal
 
-### 4. Ejecutar Activo Individual
+### 5. Ejecutar Activo Individual
 
 Ejecuta el trading para un activo específico:
 
