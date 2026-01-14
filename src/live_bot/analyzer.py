@@ -12,6 +12,7 @@ from datetime import datetime
 import importlib
 
 from src.core.logger_config import get_logger
+from src.utils.market_utils import is_market_open
 
 logger = get_logger()
 
@@ -164,18 +165,25 @@ def calcular_features(datos_raw: pd.DataFrame, strategy_modules: Dict[str, objec
         return None
 
 
-def aplicar_filtros(fecha: datetime, datos: pd.DataFrame, adx_threshold: float) -> Tuple[bool, str]:
+def aplicar_filtros(fecha: datetime, datos: pd.DataFrame, adx_threshold: float, ticker: Optional[str] = None) -> Tuple[bool, str]:
     """
-    Aplica los filtros de trading (Domingo y ADX).
+    Aplica los filtros de trading (Mercado abierto, Domingo y ADX).
     
     Args:
         fecha: Fecha actual
         datos: DataFrame con datos (debe tener ADX_14)
         adx_threshold: Umbral de ADX del modelo
+        ticker: Símbolo del activo (opcional, para verificar mercado abierto)
     
     Returns:
         Tupla (puede_operar: bool, razon: str)
     """
+    # Filtro de mercado abierto (solo si se proporciona ticker)
+    if ticker:
+        mercado_abierto = is_market_open(ticker)
+        if not mercado_abierto:
+            return False, "Mercado cerrado"
+    
     # Filtro Domingo
     dia_semana = fecha.weekday()  # 0=Lunes, 6=Domingo
     if dia_semana == 6:
