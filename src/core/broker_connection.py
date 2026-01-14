@@ -520,11 +520,21 @@ class AlpacaConnection:
             # Para crypto, mantener GTC
             time_in_force = TimeInForce.DAY if not es_crypto else TimeInForce.GTC
             
-            # RE-VERIFICACIÓN: Para VENTAS, obtener cantidad disponible fresca de la API justo antes de enviar
+            # RE-VERIFICACIÓN: Para VENTAS, usar limpieza agresiva y verificar disponibilidad
             es_venta = lado.lower() == 'sell'
             cantidad_real = cantidad_sanitizada
             
             if es_venta:
+                # CRÍTICO: Cancelar órdenes pendientes antes de intentar vender (liberar fondos bloqueados)
+                logger.info(f"[ALPACA] Ejecutando limpieza agresiva antes de venta para {ticker}...")
+                self.cancelar_ordenes_pendientes(ticker)
+                
+                # Verificar disponibilidad usando el nuevo método de seguridad
+                if not self.check_asset_availability(ticker):
+                    logger.error(f"[ALPACA] ❌ No hay cantidad disponible para {ticker}. No se puede vender.")
+                    return None
+                
+                # Obtener posición fresca después de la limpieza
                 posicion = self.obtener_posicion(ticker)
                 if posicion is None:
                     logger.error(f"[ALPACA] ❌ No se encontró posición para {ticker}. No se puede vender sin posición.")
@@ -533,19 +543,9 @@ class AlpacaConnection:
                 qty_available = posicion.get('qty_available', 0.0)
                 logger.debug(f"[ALPACA] Cantidad disponible según API: {qty_available:.8f}")
                 
-                # Si qty_available es 0, esperar y reintentar una vez
                 if qty_available <= 0:
-                    logger.warning(f"[ALPACA] ⚠️ Cantidad disponible es 0. Esperando 3s y reintentando...")
-                    time.sleep(3)
-                    posicion = self.obtener_posicion(ticker)
-                    if posicion is None:
-                        logger.error(f"[ALPACA] ❌ No se encontró posición para {ticker} tras espera.")
-                        return None
-                    qty_available = posicion.get('qty_available', 0.0)
-                    logger.debug(f"[ALPACA] Cantidad disponible tras espera: {qty_available:.8f}")
-                    if qty_available <= 0:
-                        logger.error(f"[ALPACA] ❌ Cantidad disponible sigue siendo 0 tras reintento. No se puede vender.")
-                        return None
+                    logger.error(f"[ALPACA] ❌ Cantidad disponible es 0 para {ticker} tras limpieza. No se puede vender.")
+                    return None
                 
                 # Usar qty_available como la cantidad real para la orden (sanitizada para crypto)
                 if es_crypto:
@@ -830,7 +830,16 @@ class AlpacaConnection:
             
             logger.info(f"[ALPACA] Creando orden Stop Loss para {ticker} -> {ticker_alpaca}: {cantidad_sanitizada:.8f} @ ${precio_stop:.2f} ({'Crypto' if es_crypto else 'Stock'})")
             
-            # RE-VERIFICACIÓN: Obtener cantidad disponible fresca de la API justo antes de enviar
+            # CRÍTICO: Cancelar órdenes pendientes antes de crear Stop Loss (liberar fondos bloqueados)
+            logger.info(f"[ALPACA] Ejecutando limpieza agresiva antes de crear Stop Loss para {ticker}...")
+            self.cancelar_ordenes_pendientes(ticker)
+            
+            # Verificar disponibilidad usando el nuevo método de seguridad
+            if not self.check_asset_availability(ticker):
+                logger.error(f"[ALPACA] ❌ No hay cantidad disponible para {ticker}. No se puede crear Stop Loss.")
+                return None
+            
+            # Obtener posición fresca después de la limpieza
             posicion = self.obtener_posicion(ticker)
             if posicion is None:
                 logger.error(f"[ALPACA] ❌ No se encontró posición para {ticker}. No se puede crear Stop Loss sin posición.")
@@ -839,19 +848,9 @@ class AlpacaConnection:
             qty_available = posicion.get('qty_available', 0.0)
             logger.debug(f"[ALPACA] Cantidad disponible según API: {qty_available:.8f}")
             
-            # Si qty_available es 0, esperar y reintentar una vez
             if qty_available <= 0:
-                logger.warning(f"[ALPACA] ⚠️ Cantidad disponible es 0. Esperando 3s y reintentando...")
-                time.sleep(3)
-                posicion = self.obtener_posicion(ticker)
-                if posicion is None:
-                    logger.error(f"[ALPACA] ❌ No se encontró posición para {ticker} tras espera.")
-                    return None
-                qty_available = posicion.get('qty_available', 0.0)
-                logger.debug(f"[ALPACA] Cantidad disponible tras espera: {qty_available:.8f}")
-                if qty_available <= 0:
-                    logger.error(f"[ALPACA] ❌ Cantidad disponible sigue siendo 0 tras reintento. No se puede crear Stop Loss.")
-                    return None
+                logger.error(f"[ALPACA] ❌ Cantidad disponible es 0 para {ticker} tras limpieza. No se puede crear Stop Loss.")
+                return None
             
             # Usar qty_available como la cantidad real para la orden (sanitizada para crypto)
             if es_crypto:
@@ -946,40 +945,102 @@ class AlpacaConnection:
     
     def cancelar_ordenes_pendientes(self, symbol: str):
         """
-        Cancela órdenes pendientes normalizando símbolos para evitar errores de '-USD' vs '/USD'.
+        Cancela órdenes pendientes realizando una "Limpieza Agresiva" y Agnóstica del Símbolo.
+        
+        Este método resuelve el problema de deadlock de activos causado por mismatch de formatos
+        de símbolos (ej: 'SOL-USD' vs 'SOL/USD'). Obtiene TODAS las órdenes abiertas y las compara
+        usando normalización de símbolos para encontrar y cancelar coincidencias.
+        
+        Args:
+            symbol: Símbolo del activo (ej: 'SOL-USD', 'SOL/USD', 'SOLUSD')
         """
         try:
-            logger.info(f"[TRADE] 🔄 Buscando y cancelando órdenes para {symbol} (Búsqueda agnóstica)...")
+            if not self.esta_conectado():
+                logger.error("[ALPACA] No hay conexión activa con Alpaca")
+                return
             
-            # 1. Obtener TODAS las órdenes abiertas (sin filtrar por símbolo en la API para evitar mismatch)
+            logger.info(f"[ALPACA] 🔄 Iniciando limpieza agresiva de órdenes para {symbol}...")
+            
+            # PASO 1 (FETCH GLOBAL): Obtener TODAS las órdenes abiertas (sin filtrar por símbolo)
             from alpaca.trading.requests import GetOrdersRequest
             from alpaca.trading.enums import QueryOrderStatus
             
             req = GetOrdersRequest(status=QueryOrderStatus.OPEN, limit=500)
             all_orders = self.trading_client.get_orders(filter=req)
             
-            # 2. Normalizar el símbolo objetivo (quitar guiones, barras, espacios)
-            target_clean = symbol.replace('-', '').replace('/', '').upper()  # Ej: SOLUSD
+            logger.debug(f"[ALPACA] Total de órdenes abiertas encontradas: {len(all_orders)}")
+            
+            # PASO 2 (NORMALIZACIÓN): Normalizar el símbolo objetivo
+            target = symbol.replace('-', '').replace('/', '').upper()  # Ej: SOLUSD
             
             orders_cancelled = False
             for order in all_orders:
-                # 3. Normalizar el símbolo de la orden encontrada
-                order_symbol_clean = order.symbol.replace('-', '').replace('/', '').upper()
+                # PASO 2 (continuación): Normalizar el símbolo de cada orden
+                order_sym = order.symbol.replace('-', '').replace('/', '').upper()
                 
-                if order_symbol_clean == target_clean:
-                    logger.info(f"[ALPACA] 🗑️ Cancelando orden ID {order.id} ({order.symbol}) para liberar fondos...")
+                # PASO 3 (MATCH & KILL): Si hay coincidencia, cancelar la orden
+                if target == order_sym:
+                    logger.info(f"[ALPACA] 🗑️ Orden {order.symbol} cancelada por coincidencia con {symbol}")
                     self.trading_client.cancel_order_by_id(order.id)
                     orders_cancelled = True
             
-            # 4. Espera estratégica (CRUCIAL para que el backend de Alpaca libere el 'held')
+            # PASO 4 (ESPERA EXTENDIDA): Esperar 10 segundos si se canceló al menos una orden
             if orders_cancelled:
-                logger.info("[ALPACA] ⏳ Esperando 5 segundos para liberación de fondos...")
-                time.sleep(5)
+                logger.info("[INFO] Esperando 10s para liberación de fondos en Alpaca...")
+                time.sleep(10)
+                logger.info(f"[ALPACA] ✅ Limpieza completada. Órdenes canceladas para {symbol}")
             else:
                 logger.info(f"[ALPACA] ✅ No se encontraron órdenes pendientes para {symbol}")
 
         except Exception as e:
-            logger.error(f"[ERROR] Fallo al cancelar órdenes: {e}")
+            logger.error(f"[ALPACA] ❌ Error en cancelar_ordenes_pendientes: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
+    
+    def check_asset_availability(self, symbol: str) -> bool:
+        """
+        Verifica si hay cantidad disponible (qty_available > 0) para un símbolo.
+        
+        Si la cantidad disponible es 0, llama a cancelar_ordenes_pendientes como medida
+        de seguridad para liberar fondos bloqueados.
+        
+        Args:
+            symbol: Símbolo del activo (ej: 'SOL-USD', 'BTC/USD')
+        
+        Returns:
+            True si hay cantidad disponible (qty_available > 0), False en caso contrario
+        """
+        try:
+            if not self.esta_conectado():
+                logger.error("[ALPACA] No hay conexión activa con Alpaca")
+                return False
+            
+            posicion = self.obtener_posicion(symbol)
+            if posicion is None:
+                logger.warning(f"[ALPACA] ⚠️ No se encontró posición para {symbol}")
+                return False
+            
+            qty_available = posicion.get('qty_available', 0.0)
+            logger.debug(f"[ALPACA] Cantidad disponible para {symbol}: {qty_available:.8f}")
+            
+            if qty_available <= 0:
+                logger.warning(f"[ALPACA] ⚠️ Cantidad disponible es 0 para {symbol}. Ejecutando limpieza agresiva...")
+                self.cancelar_ordenes_pendientes(symbol)
+                
+                # Verificar nuevamente después de la limpieza
+                posicion = self.obtener_posicion(symbol)
+                if posicion is None:
+                    return False
+                qty_available = posicion.get('qty_available', 0.0)
+                logger.debug(f"[ALPACA] Cantidad disponible tras limpieza: {qty_available:.8f}")
+            
+            return qty_available > 0
+            
+        except Exception as e:
+            logger.error(f"[ALPACA] ❌ Error en check_asset_availability: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
+            return False
     
     def get_clock(self) -> Optional[Dict[str, Any]]:
         """
