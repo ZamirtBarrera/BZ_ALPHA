@@ -193,6 +193,81 @@ class AlpacaConnection:
         
         return cantidad_sanitizada
     
+    def obtener_simbolo_alpaca(self, base_symbol: str) -> Optional[str]:
+        """
+        Resolución inteligente de símbolos (Smart Symbol Resolution).
+        
+        Extrae el ticker base y prueba múltiples variantes contra la API de Alpaca
+        para encontrar el símbolo exacto que espera la API. Esto resuelve problemas
+        de formato de símbolos (ej: ADA-USD vs ADA/USD vs ADAUSD).
+        
+        Para cryptos, prueba: BASE/USD, BASEUSD, BASE-USD
+        Para stocks, prueba el símbolo directamente en mayúsculas.
+        
+        Args:
+            base_symbol: Símbolo base en cualquier formato (ej: 'ADA', 'ADA-USD', 'ADA/USD', 'AAPL')
+        
+        Returns:
+            El símbolo exacto que devuelve la API de Alpaca si el activo existe y es tradeable,
+            o None si no se encuentra o no es tradeable
+        """
+        try:
+            if not self.esta_conectado():
+                logger.error("[ALPACA] No hay conexión activa con Alpaca")
+                return None
+            
+            # Detectar si es crypto o stock
+            es_crypto = self._es_crypto(base_symbol)
+            
+            if es_crypto:
+                # Para cryptos: extraer ticker base y probar variantes
+                # Ejemplos: 'ADA-USD' -> 'ADA', 'ADA/USD' -> 'ADA', 'ADAUSD' -> 'ADA'
+                ticker_base = base_symbol.upper()
+                
+                # Remover separadores y sufijo USD para obtener el ticker base
+                ticker_base = ticker_base.replace('-', '').replace('/', '')
+                if ticker_base.endswith('USD'):
+                    ticker_base = ticker_base[:-3]  # Remover 'USD' del final
+                
+                logger.debug(f"[ALPACA] Resolviendo símbolo crypto para base: {ticker_base} (original: {base_symbol})")
+                
+                # Probar variantes en orden de prioridad
+                variantes = [
+                    f"{ticker_base}/USD",  # ADA/USD
+                    f"{ticker_base}USD",   # ADAUSD
+                    f"{ticker_base}-USD"   # ADA-USD
+                ]
+            else:
+                # Para stocks: probar el símbolo directamente en mayúsculas
+                variantes = [base_symbol.upper()]
+                logger.debug(f"[ALPACA] Resolviendo símbolo stock: {base_symbol}")
+            
+            for variante in variantes:
+                try:
+                    # Intentar obtener el activo desde Alpaca
+                    asset = self.trading_client.get_asset(variante)
+                    
+                    # Verificar si el activo es tradeable
+                    if asset.tradable:
+                        logger.debug(f"[ALPACA] ✅ Símbolo resuelto: {variante} -> {asset.symbol} (tradeable)")
+                        return asset.symbol  # Retornar el símbolo exacto de la API
+                    else:
+                        logger.debug(f"[ALPACA] ⚠️ Símbolo {variante} existe pero no es tradeable")
+                except Exception as e:
+                    # Si el activo no existe, continuar con la siguiente variante
+                    logger.debug(f"[ALPACA] Variante {variante} no encontrada: {str(e)}")
+                    continue
+            
+            # Si ninguna variante funcionó
+            logger.warning(f"[ALPACA] ⚠️ No se pudo resolver símbolo para {base_symbol} (probadas: {variantes})")
+            return None
+            
+        except Exception as e:
+            logger.error(f"[ALPACA] ❌ Error en obtener_simbolo_alpaca para {base_symbol}: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
+            return None
+    
     def obtener_ultimo_precio(self, ticker: str) -> Optional[float]:
         """
         Obtiene el precio más reciente para un ticker (crypto o stock).
@@ -500,17 +575,22 @@ class AlpacaConnection:
             # Detectar tipo de activo para determinar TimeInForce
             es_crypto = self._es_crypto(ticker)
             
+            # Validar y resolver símbolo usando Smart Symbol Resolution
+            simbolo_real = self.obtener_simbolo_alpaca(ticker)
+            if simbolo_real is None:
+                logger.warning(f"[WARNING] El activo {ticker} no está disponible o no es tradeable en Alpaca. Omitiendo compra.")
+                return None
+            
+            # Usar el símbolo real resuelto por la API
+            ticker_alpaca = simbolo_real
+            
             # Normalizar símbolo y sanitizar cantidad
             if es_crypto:
-                # Crypto: Normalizar símbolo (ADA-USD -> ADA/USD)
-                ticker_alpaca = self._normalizar_simbolo_crypto(ticker)
                 # Sanitizar cantidad: redondear hacia abajo y aplicar factor de seguridad si es venta
                 es_venta = lado.lower() == 'sell'
                 cantidad_sanitizada = self._sanitizar_cantidad_crypto(cantidad, es_venta=es_venta)
                 logger.debug(f"[ALPACA] Cantidad original: {cantidad:.8f}, sanitizada: {cantidad_sanitizada:.8f}")
             else:
-                # Stock: AAPL -> AAPL (directo, en mayúsculas)
-                ticker_alpaca = ticker.upper()
                 cantidad_sanitizada = cantidad
             
             # Convertir string de lado a enum
@@ -812,20 +892,25 @@ class AlpacaConnection:
             # Detectar tipo de activo
             es_crypto = self._es_crypto(ticker)
             
+            # Validar y resolver símbolo usando Smart Symbol Resolution
+            simbolo_real = self.obtener_simbolo_alpaca(ticker)
+            if simbolo_real is None:
+                logger.warning(f"[WARNING] El activo {ticker} no está disponible o no es tradeable en Alpaca. Omitiendo creación de Stop Loss.")
+                return None
+            
+            # Usar el símbolo real resuelto por la API
+            ticker_alpaca = simbolo_real
+            
             # Importar clases necesarias
             from alpaca.trading.requests import StopOrderRequest, StopLimitOrderRequest
             from alpaca.trading.enums import OrderSide, TimeInForce
             
             # Normalizar símbolo y sanitizar cantidad
             if es_crypto:
-                # Crypto: Normalizar símbolo (ADA-USD -> ADA/USD)
-                ticker_alpaca = self._normalizar_simbolo_crypto(ticker)
                 # Sanitizar cantidad: redondear hacia abajo y aplicar factor de seguridad (Stop Loss siempre es venta)
                 cantidad_sanitizada = self._sanitizar_cantidad_crypto(cantidad, es_venta=True)
                 logger.debug(f"[ALPACA] Cantidad original: {cantidad:.8f}, sanitizada: {cantidad_sanitizada:.8f}")
             else:
-                # Stock: AAPL -> AAPL (directo, en mayúsculas)
-                ticker_alpaca = ticker.upper()
                 cantidad_sanitizada = cantidad
             
             logger.info(f"[ALPACA] Creando orden Stop Loss para {ticker} -> {ticker_alpaca}: {cantidad_sanitizada:.8f} @ ${precio_stop:.2f} ({'Crypto' if es_crypto else 'Stock'})")
