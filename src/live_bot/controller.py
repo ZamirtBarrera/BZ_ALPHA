@@ -249,8 +249,8 @@ class LiveTradingBot:
             fecha_actual = ultima_fila.index[0]
             logger.info(f"[DATA] Fecha de datos más recientes: {fecha_actual.date()}")
             
-            # Paso 5: Aplicar filtros
-            puede_operar, razon_filtro = aplicar_filtros(fecha_actual, datos_con_features, adx_threshold)
+            # Paso 5: Aplicar filtros (incluyendo verificación de mercado abierto)
+            puede_operar, razon_filtro = aplicar_filtros(fecha_actual, datos_con_features, adx_threshold, ticker=ticker)
             logger.info(f"[FILTER] Resultado de filtros: {razon_filtro}")
             
             if not puede_operar:

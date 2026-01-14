@@ -13,6 +13,8 @@ IMPORTANTE: Este módulo usa la librería moderna alpaca-py (no alpaca-trade-api
 """
 
 import os
+import time
+import math
 from typing import Optional, Dict, Any
 from datetime import datetime, timedelta
 from src.core.logger_config import get_logger
@@ -144,6 +146,53 @@ class AlpacaConnection:
         """
         return '/' in ticker or '-' in ticker
     
+    def _normalizar_simbolo_crypto(self, ticker: str) -> str:
+        """
+        Normaliza el símbolo de crypto al formato de Alpaca.
+        
+        Convierte "ADA-USD" -> "ADA/USD" para órdenes de Alpaca.
+        Si ya tiene "/", lo mantiene. Si tiene "-", lo convierte a "/".
+        
+        Args:
+            ticker: Símbolo del activo (ej: 'ADA-USD', 'BTC/USD')
+        
+        Returns:
+            Símbolo normalizado (ej: 'ADA/USD')
+        """
+        if '/' in ticker:
+            return ticker
+        elif '-' in ticker:
+            return ticker.replace('-', '/')
+        else:
+            return ticker
+    
+    def _sanitizar_cantidad_crypto(self, cantidad: float, es_venta: bool = False) -> float:
+        """
+        Sanitiza la cantidad de crypto para evitar errores de precisión decimal.
+        
+        Para crypto:
+        - Redondea hacia abajo a 4 decimales máximo
+        - Si es venta, multiplica por 0.995 (99.5%) para evitar errores de "insufficient balance"
+          por fees/redondeo y dejar un margen de seguridad
+        
+        Args:
+            cantidad: Cantidad original
+            es_venta: True si es una orden de venta, False si es compra
+        
+        Returns:
+            Cantidad sanitizada
+        """
+        # Redondear hacia abajo a 4 decimales (precisión típica de crypto en Alpaca)
+        cantidad_sanitizada = math.floor(cantidad * 10000) / 10000
+        
+        # Si es venta, aplicar factor de seguridad 0.995 para evitar "insufficient balance"
+        if es_venta:
+            cantidad_sanitizada = cantidad_sanitizada * 0.995
+            # Redondear nuevamente después de aplicar el factor
+            cantidad_sanitizada = math.floor(cantidad_sanitizada * 10000) / 10000
+        
+        return cantidad_sanitizada
+    
     def obtener_ultimo_precio(self, ticker: str) -> Optional[float]:
         """
         Obtiene el precio más reciente para un ticker (crypto o stock).
@@ -152,12 +201,16 @@ class AlpacaConnection:
         - Crypto (BTC/USD, ETH/USD): CryptoHistoricalDataClient
         - Stocks (AAPL, TSLA): StockHistoricalDataClient
         
+        Si Alpaca falla o no encuentra datos, usa yfinance como fallback automático.
+        
         Args:
             ticker: Símbolo del activo (ej: 'BTC/USD', 'ETH/USD', 'AAPL', 'TSLA')
         
         Returns:
             Precio actual como float, o None si hay error
         """
+        precio_alpaca = None
+        
         try:
             logger.info(f"[PRECIO] Obteniendo precio actual de {ticker} desde Alpaca...")
             
@@ -184,15 +237,14 @@ class AlpacaConnection:
                 # Extraer el precio de cierre de la barra
                 if ticker_alpaca in latest_bars:
                     bar = latest_bars[ticker_alpaca]
-                    precio = float(bar.close)
+                    precio_alpaca = float(bar.close)
                     timestamp = bar.timestamp
                     
-                    logger.info(f"[PRECIO] ✅ Precio actual de {ticker}: ${precio:,.2f}")
+                    logger.info(f"[PRECIO] ✅ Precio actual de {ticker}: ${precio_alpaca:,.2f}")
                     logger.debug(f"[PRECIO] Timestamp: {timestamp}")
-                    return precio
+                    return precio_alpaca
                 else:
-                    logger.error(f"[PRECIO] ❌ No se encontraron datos para {ticker}")
-                    return None
+                    logger.warning(f"[PRECIO] ⚠️ Alpaca no encontró datos para {ticker} (símbolo: {ticker_alpaca})")
             else:
                 # Procesar stock
                 from alpaca.data.requests import StockLatestBarRequest
@@ -209,48 +261,85 @@ class AlpacaConnection:
                 # Extraer el precio de cierre de la barra
                 if ticker_alpaca in latest_bars:
                     bar = latest_bars[ticker_alpaca]
-                    precio = float(bar.close)
+                    precio_alpaca = float(bar.close)
                     timestamp = bar.timestamp
                     
-                    logger.info(f"[PRECIO] ✅ Precio actual de {ticker}: ${precio:,.2f}")
+                    logger.info(f"[PRECIO] ✅ Precio actual de {ticker}: ${precio_alpaca:,.2f}")
                     logger.debug(f"[PRECIO] Timestamp: {timestamp}")
-                    return precio
+                    return precio_alpaca
                 else:
-                    logger.error(f"[PRECIO] ❌ No se encontraron datos para {ticker}")
-                    return None
+                    logger.warning(f"[PRECIO] ⚠️ Alpaca no encontró datos para {ticker}")
             
         except Exception as e:
-            # Si falla Alpaca, intentar con yfinance como fallback
+            # Si falla Alpaca con excepción, registrar y continuar con fallback
             logger.warning(f"[PRECIO] ⚠️ Error con Alpaca: {str(e)}")
-            logger.info(f"[PRECIO] Intentando fallback con yfinance...")
+        
+        # FALLBACK: Si Alpaca falló o no encontró datos, usar yfinance
+        if precio_alpaca is None or precio_alpaca == 0:
+            logger.info(f"[PRECIO] Intentando fallback con yfinance para {ticker}...")
             
             try:
                 import yfinance as yf
-                ticker_obj = yf.Ticker(ticker)
                 
-                # Intentar obtener datos intradiarios primero
-                datos = ticker_obj.history(period='1d', interval='1m')
+                # Intentar múltiples formatos de ticker para yfinance
+                ticker_variantes = [ticker]
                 
-                if datos.empty:
-                    # Si no hay datos de 1m, intentar con datos diarios
-                    logger.debug(f"[PRECIO] Sin datos intradiarios, intentando datos diarios...")
-                    datos = ticker_obj.history(period='5d')
+                # Para crypto, agregar variantes comunes
+                if self._es_crypto(ticker):
+                    # BNB-USD -> BNB-USD (original), BNBUSD, BNB/USD
+                    if '-' in ticker:
+                        ticker_variantes.append(ticker.replace('-', ''))  # BNBUSD
+                        ticker_variantes.append(ticker.replace('-', '/'))  # BNB/USD
+                    elif '/' in ticker:
+                        ticker_variantes.append(ticker.replace('/', '-'))  # BNB-USD
+                        ticker_variantes.append(ticker.replace('/', ''))   # BNBUSD
                 
-                if not datos.empty:
-                    precio = float(datos['Close'].iloc[-1])
-                    timestamp = datos.index[-1]
-                    logger.info(f"[PRECIO] ✅ Precio actual de {ticker} (yfinance): ${precio:,.2f}")
-                    logger.debug(f"[PRECIO] Timestamp: {timestamp}")
-                    return precio
+                precio_yf = None
                 
-                logger.error(f"[PRECIO] ❌ No se pudieron obtener datos para {ticker}")
-                return None
+                for ticker_variant in ticker_variantes:
+                    try:
+                        ticker_obj = yf.Ticker(ticker_variant)
+                        
+                        # Intentar obtener precio usando fast_info (más rápido y directo)
+                        try:
+                            fast_info = ticker_obj.fast_info
+                            if hasattr(fast_info, 'last_price') and fast_info.last_price:
+                                precio_yf = float(fast_info.last_price)
+                                logger.info(f"[PRECIO] ✅ Precio obtenido de yfinance (fast_info) para {ticker_variant}: ${precio_yf:,.2f}")
+                                return precio_yf
+                        except (AttributeError, KeyError, TypeError):
+                            pass
+                        
+                        # Si fast_info falla, intentar con history
+                        datos = ticker_obj.history(period='1d', interval='1m')
+                        
+                        if datos.empty:
+                            # Si no hay datos de 1m, intentar con datos diarios
+                            logger.debug(f"[PRECIO] Sin datos intradiarios para {ticker_variant}, intentando datos diarios...")
+                            datos = ticker_obj.history(period='5d')
+                        
+                        if not datos.empty:
+                            precio_yf = float(datos['Close'].iloc[-1])
+                            timestamp = datos.index[-1]
+                            logger.info(f"[PRECIO] ✅ Precio actual de {ticker} (yfinance, formato {ticker_variant}): ${precio_yf:,.2f}")
+                            logger.debug(f"[PRECIO] Timestamp: {timestamp}")
+                            return precio_yf
+                    
+                    except Exception as e_variant:
+                        logger.debug(f"[PRECIO] Variante {ticker_variant} falló: {str(e_variant)}")
+                        continue
+                
+                if precio_yf is None:
+                    logger.error(f"[PRECIO] ❌ No se pudieron obtener datos para {ticker} desde yfinance con ninguna variante")
+                    return None
                 
             except Exception as e2:
-                logger.error(f"[PRECIO] ❌ Error obteniendo precio de {ticker}: {str(e2)}")
+                logger.error(f"[PRECIO] ❌ Error obteniendo precio de {ticker} desde yfinance: {str(e2)}")
                 import traceback
                 logger.debug(traceback.format_exc())
                 return None
+        
+        return precio_alpaca
     
     def obtener_informacion_cuenta(self) -> Optional[Dict[str, Any]]:
         """
@@ -310,9 +399,13 @@ class AlpacaConnection:
             
             posiciones_info = []
             for pos in posiciones:
+                # Obtener cantidad disponible si existe, sino usar qty
+                qty_disponible = float(pos.qty_available) if hasattr(pos, 'qty_available') and pos.qty_available is not None else float(pos.qty)
+                
                 info_pos = {
                     'symbol': pos.symbol,
                     'qty': float(pos.qty),
+                    'qty_available': qty_disponible,  # Cantidad disponible para trading
                     'avg_entry_price': float(pos.avg_entry_price),
                     'current_price': float(pos.current_price),
                     'market_value': float(pos.market_value),
@@ -321,12 +414,62 @@ class AlpacaConnection:
                 }
                 posiciones_info.append(info_pos)
                 
-                logger.info(f"[ALPACA] {pos.symbol}: {pos.qty} unidades @ ${float(pos.current_price):,.2f}")
+                logger.info(f"[ALPACA] {pos.symbol}: {pos.qty} unidades (disponible: {qty_disponible}) @ ${float(pos.current_price):,.2f}")
             
             return posiciones_info
             
         except Exception as e:
             logger.error(f"[ALPACA] Error obteniendo posiciones: {str(e)}")
+            import traceback
+            logger.debug(traceback.format_exc())
+            return None
+    
+    def obtener_posicion(self, symbol: str) -> Optional[Dict[str, Any]]:
+        """
+        Obtiene la posición de un símbolo específico.
+        
+        Args:
+            symbol: Símbolo del activo (ej: 'BTC-USD', 'BTC/USD', 'BTCUSD')
+        
+        Returns:
+            Diccionario con información de la posición, o None si no hay posición
+        """
+        try:
+            if not self.esta_conectado():
+                logger.error("[ALPACA] No hay conexión activa con Alpaca")
+                return None
+            
+            # Normalizar símbolo para búsqueda (soportar múltiples formatos)
+            symbol_variants = [
+                symbol.replace('-', '').replace('/', ''),  # BTCUSD
+                symbol.replace('-', '/'),  # BTC/USD
+                symbol.replace('/', '-'),  # BTC-USD
+                symbol  # Original
+            ]
+            
+            posiciones = self.trading_client.get_all_positions()
+            
+            for pos in posiciones:
+                if pos.symbol in symbol_variants:
+                    # Obtener cantidad disponible si existe, sino calcular qty - qty_blocked
+                    qty_disponible = float(pos.qty_available) if hasattr(pos, 'qty_available') and pos.qty_available is not None else float(pos.qty)
+                    
+                    info_pos = {
+                        'symbol': pos.symbol,
+                        'qty': float(pos.qty),
+                        'qty_available': qty_disponible,
+                        'avg_entry_price': float(pos.avg_entry_price),
+                        'current_price': float(pos.current_price),
+                        'market_value': float(pos.market_value),
+                        'unrealized_pl': float(pos.unrealized_pl),
+                        'unrealized_plpc': float(pos.unrealized_plpc)
+                    }
+                    return info_pos
+            
+            return None
+            
+        except Exception as e:
+            logger.error(f"[ALPACA] Error obteniendo posición de {symbol}: {str(e)}")
             import traceback
             logger.debug(traceback.format_exc())
             return None
@@ -357,13 +500,18 @@ class AlpacaConnection:
             # Detectar tipo de activo para determinar TimeInForce
             es_crypto = self._es_crypto(ticker)
             
-            # Convertir ticker al formato de Alpaca
+            # Normalizar símbolo y sanitizar cantidad
             if es_crypto:
-                # Crypto: BTC-USD -> BTCUSD (sin guiones)
-                ticker_alpaca = ticker.replace('-', '').replace('/', '')
+                # Crypto: Normalizar símbolo (ADA-USD -> ADA/USD)
+                ticker_alpaca = self._normalizar_simbolo_crypto(ticker)
+                # Sanitizar cantidad: redondear hacia abajo y aplicar factor de seguridad si es venta
+                es_venta = lado.lower() == 'sell'
+                cantidad_sanitizada = self._sanitizar_cantidad_crypto(cantidad, es_venta=es_venta)
+                logger.debug(f"[ALPACA] Cantidad original: {cantidad:.8f}, sanitizada: {cantidad_sanitizada:.8f}")
             else:
                 # Stock: AAPL -> AAPL (directo, en mayúsculas)
                 ticker_alpaca = ticker.upper()
+                cantidad_sanitizada = cantidad
             
             # Convertir string de lado a enum
             side_enum = OrderSide.BUY if lado.lower() == 'buy' else OrderSide.SELL
@@ -372,33 +520,77 @@ class AlpacaConnection:
             # Para crypto, mantener GTC
             time_in_force = TimeInForce.DAY if not es_crypto else TimeInForce.GTC
             
-            logger.info(f"[ALPACA] Enviando orden de {lado.upper()}: {cantidad} de {ticker} ({'Stock' if not es_crypto else 'Crypto'})")
+            # RE-VERIFICACIÓN: Para VENTAS, obtener cantidad disponible fresca de la API justo antes de enviar
+            es_venta = lado.lower() == 'sell'
+            cantidad_real = cantidad_sanitizada
+            
+            if es_venta:
+                posicion = self.obtener_posicion(ticker)
+                if posicion is None:
+                    logger.error(f"[ALPACA] ❌ No se encontró posición para {ticker}. No se puede vender sin posición.")
+                    return None
+                
+                qty_available = posicion.get('qty_available', 0.0)
+                logger.debug(f"[ALPACA] Cantidad disponible según API: {qty_available:.8f}")
+                
+                # Si qty_available es 0, esperar y reintentar una vez
+                if qty_available <= 0:
+                    logger.warning(f"[ALPACA] ⚠️ Cantidad disponible es 0. Esperando 3s y reintentando...")
+                    time.sleep(3)
+                    posicion = self.obtener_posicion(ticker)
+                    if posicion is None:
+                        logger.error(f"[ALPACA] ❌ No se encontró posición para {ticker} tras espera.")
+                        return None
+                    qty_available = posicion.get('qty_available', 0.0)
+                    logger.debug(f"[ALPACA] Cantidad disponible tras espera: {qty_available:.8f}")
+                    if qty_available <= 0:
+                        logger.error(f"[ALPACA] ❌ Cantidad disponible sigue siendo 0 tras reintento. No se puede vender.")
+                        return None
+                
+                # Usar qty_available como la cantidad real para la orden (sanitizada para crypto)
+                if es_crypto:
+                    cantidad_real = self._sanitizar_cantidad_crypto(qty_available, es_venta=True)
+                else:
+                    cantidad_real = qty_available
+                
+                logger.info(f"[ALPACA] Usando cantidad disponible de API: {cantidad_real:.8f} (originalmente recibida: {cantidad:.8f})")
+            
+            logger.info(f"[ALPACA] Enviando orden de {lado.upper()}: {cantidad_real:.8f} de {ticker} -> {ticker_alpaca} ({'Stock' if not es_crypto else 'Crypto'})")
             logger.debug(f"[ALPACA] TimeInForce: {time_in_force}")
             
             # Crear objeto de request para orden de mercado
             market_order_data = MarketOrderRequest(
                 symbol=ticker_alpaca,
-                qty=cantidad,
+                qty=cantidad_real,
                 side=side_enum,
                 time_in_force=time_in_force
             )
             
             # Enviar orden
-            orden = self.trading_client.submit_order(order_data=market_order_data)
-            
-            logger.info(f"[ALPACA] ✅ Orden enviada exitosamente")
-            logger.info(f"[ALPACA] ID de orden: {orden.id}")
-            logger.info(f"[ALPACA] Estado: {orden.status}")
-            
-            return {
-                'order_id': str(orden.id),
-                'status': orden.status.value if hasattr(orden.status, 'value') else str(orden.status),
-                'symbol': orden.symbol,
-                'qty': float(orden.qty),
-                'side': orden.side.value if hasattr(orden.side, 'value') else str(orden.side),
-                'type': orden.type.value if hasattr(orden.type, 'value') else str(orden.type),
-                'created_at': orden.created_at
-            }
+            try:
+                orden = self.trading_client.submit_order(order_data=market_order_data)
+                
+                logger.info(f"[ALPACA] ✅ Orden enviada exitosamente")
+                logger.info(f"[ALPACA] ID de orden: {orden.id}")
+                logger.info(f"[ALPACA] Estado: {orden.status}")
+                
+                return {
+                    'order_id': str(orden.id),
+                    'status': orden.status.value if hasattr(orden.status, 'value') else str(orden.status),
+                    'symbol': orden.symbol,
+                    'qty': float(orden.qty),
+                    'side': orden.side.value if hasattr(orden.side, 'value') else str(orden.side),
+                    'type': orden.type.value if hasattr(orden.type, 'value') else str(orden.type),
+                    'created_at': orden.created_at
+                }
+            except Exception as e:
+                # Capturar errores de activo no encontrado (422)
+                error_str = str(e)
+                if "asset" in error_str.lower() and "not found" in error_str.lower():
+                    logger.error(f"[CRITICAL] El activo {ticker} no es operable en Alpaca actualmente. Saltando...")
+                    return None  # Retornar None para manejarlo suavemente arriba
+                else:
+                    raise e  # Re-lanzar otros errores
             
         except Exception as e:
             logger.error(f"[ALPACA] ❌ Error enviando orden: {str(e)}")
@@ -624,15 +816,50 @@ class AlpacaConnection:
             from alpaca.trading.requests import StopOrderRequest, StopLimitOrderRequest
             from alpaca.trading.enums import OrderSide, TimeInForce
             
-            # Convertir ticker al formato de Alpaca
+            # Normalizar símbolo y sanitizar cantidad
             if es_crypto:
-                # Crypto: BTC-USD -> BTCUSD (sin guiones ni slashes)
-                ticker_alpaca = ticker.replace('-', '').replace('/', '')
+                # Crypto: Normalizar símbolo (ADA-USD -> ADA/USD)
+                ticker_alpaca = self._normalizar_simbolo_crypto(ticker)
+                # Sanitizar cantidad: redondear hacia abajo y aplicar factor de seguridad (Stop Loss siempre es venta)
+                cantidad_sanitizada = self._sanitizar_cantidad_crypto(cantidad, es_venta=True)
+                logger.debug(f"[ALPACA] Cantidad original: {cantidad:.8f}, sanitizada: {cantidad_sanitizada:.8f}")
             else:
                 # Stock: AAPL -> AAPL (directo, en mayúsculas)
                 ticker_alpaca = ticker.upper()
+                cantidad_sanitizada = cantidad
             
-            logger.info(f"[ALPACA] Creando orden Stop Loss para {ticker}: {cantidad} @ ${precio_stop:.2f} ({'Crypto' if es_crypto else 'Stock'})")
+            logger.info(f"[ALPACA] Creando orden Stop Loss para {ticker} -> {ticker_alpaca}: {cantidad_sanitizada:.8f} @ ${precio_stop:.2f} ({'Crypto' if es_crypto else 'Stock'})")
+            
+            # RE-VERIFICACIÓN: Obtener cantidad disponible fresca de la API justo antes de enviar
+            posicion = self.obtener_posicion(ticker)
+            if posicion is None:
+                logger.error(f"[ALPACA] ❌ No se encontró posición para {ticker}. No se puede crear Stop Loss sin posición.")
+                return None
+            
+            qty_available = posicion.get('qty_available', 0.0)
+            logger.debug(f"[ALPACA] Cantidad disponible según API: {qty_available:.8f}")
+            
+            # Si qty_available es 0, esperar y reintentar una vez
+            if qty_available <= 0:
+                logger.warning(f"[ALPACA] ⚠️ Cantidad disponible es 0. Esperando 3s y reintentando...")
+                time.sleep(3)
+                posicion = self.obtener_posicion(ticker)
+                if posicion is None:
+                    logger.error(f"[ALPACA] ❌ No se encontró posición para {ticker} tras espera.")
+                    return None
+                qty_available = posicion.get('qty_available', 0.0)
+                logger.debug(f"[ALPACA] Cantidad disponible tras espera: {qty_available:.8f}")
+                if qty_available <= 0:
+                    logger.error(f"[ALPACA] ❌ Cantidad disponible sigue siendo 0 tras reintento. No se puede crear Stop Loss.")
+                    return None
+            
+            # Usar qty_available como la cantidad real para la orden (sanitizada para crypto)
+            if es_crypto:
+                cantidad_real = self._sanitizar_cantidad_crypto(qty_available, es_venta=True)
+            else:
+                cantidad_real = qty_available
+            
+            logger.info(f"[ALPACA] Usando cantidad disponible de API: {cantidad_real:.8f} (originalmente recibida: {cantidad:.8f})")
             
             # FIX: Alpaca rechaza OrderType.STOP para Criptomonedas
             # Para crypto, usar STOP_LIMIT con limit_price 1% por debajo del stop_price
@@ -643,7 +870,7 @@ class AlpacaConnection:
                 
                 stop_order_data = StopLimitOrderRequest(
                     symbol=ticker_alpaca,
-                    qty=cantidad,
+                    qty=cantidad_real,
                     side=OrderSide.SELL,  # Stop Loss siempre es venta
                     stop_price=precio_stop,
                     limit_price=limit_price,
@@ -653,7 +880,7 @@ class AlpacaConnection:
                 # Para stocks, usar STOP normal
                 stop_order_data = StopOrderRequest(
                     symbol=ticker_alpaca,
-                    qty=cantidad,
+                    qty=cantidad_real,
                     side=OrderSide.SELL,  # Stop Loss siempre es venta
                     stop_price=precio_stop,
                     time_in_force=TimeInForce.GTC  # Good Till Canceled
@@ -716,6 +943,43 @@ class AlpacaConnection:
             import traceback
             logger.debug(traceback.format_exc())
             return False
+    
+    def cancelar_ordenes_pendientes(self, symbol: str):
+        """
+        Cancela órdenes pendientes normalizando símbolos para evitar errores de '-USD' vs '/USD'.
+        """
+        try:
+            logger.info(f"[TRADE] 🔄 Buscando y cancelando órdenes para {symbol} (Búsqueda agnóstica)...")
+            
+            # 1. Obtener TODAS las órdenes abiertas (sin filtrar por símbolo en la API para evitar mismatch)
+            from alpaca.trading.requests import GetOrdersRequest
+            from alpaca.trading.enums import QueryOrderStatus
+            
+            req = GetOrdersRequest(status=QueryOrderStatus.OPEN, limit=500)
+            all_orders = self.trading_client.get_orders(filter=req)
+            
+            # 2. Normalizar el símbolo objetivo (quitar guiones, barras, espacios)
+            target_clean = symbol.replace('-', '').replace('/', '').upper()  # Ej: SOLUSD
+            
+            orders_cancelled = False
+            for order in all_orders:
+                # 3. Normalizar el símbolo de la orden encontrada
+                order_symbol_clean = order.symbol.replace('-', '').replace('/', '').upper()
+                
+                if order_symbol_clean == target_clean:
+                    logger.info(f"[ALPACA] 🗑️ Cancelando orden ID {order.id} ({order.symbol}) para liberar fondos...")
+                    self.trading_client.cancel_order_by_id(order.id)
+                    orders_cancelled = True
+            
+            # 4. Espera estratégica (CRUCIAL para que el backend de Alpaca libere el 'held')
+            if orders_cancelled:
+                logger.info("[ALPACA] ⏳ Esperando 5 segundos para liberación de fondos...")
+                time.sleep(5)
+            else:
+                logger.info(f"[ALPACA] ✅ No se encontraron órdenes pendientes para {symbol}")
+
+        except Exception as e:
+            logger.error(f"[ERROR] Fallo al cancelar órdenes: {e}")
     
     def get_clock(self) -> Optional[Dict[str, Any]]:
         """

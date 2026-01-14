@@ -9,9 +9,12 @@ import pandas as pd
 from src.core.broker_connection import AlpacaConnection
 from src.core.logger_config import get_logger
 from src.core.notifications import enviar_mensaje_telegram
-from src.core.risk_manager import calcular_tamano_posicion as calcular_tamano_posicion_smart_scale
+from src.core.risk_manager import RiskManager
 
 logger = get_logger()
+
+# Instancia global de RiskManager para reutilización
+risk_manager = RiskManager()
 
 
 def cancelar_ordenes_existentes(alpaca: AlpacaConnection, ticker: str) -> bool:
@@ -271,7 +274,7 @@ def calcular_tamaño_posicion(info_cuenta: Dict[str, Any], precio_actual: float,
         # ====================================================================
         # PASO 1: Calcular monto en USD usando Smart Scale
         # ====================================================================
-        monto_usd = calcular_tamano_posicion_smart_scale(total_equity)
+        monto_usd = risk_manager.calculate_position_size(total_equity)
         
         # Validar que el monto sea válido (mayor a 0)
         if monto_usd <= 0:
