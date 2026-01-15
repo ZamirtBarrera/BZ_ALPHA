@@ -284,15 +284,25 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
             logger.info(f"[WFA] Prueba: {fecha_inicio_test.date()} a {fecha_fin_test.date()}")
             
             # Entrenar modelo para esta ventana según configuración
+            umbral_long = 0.5  # Default
             if asset_config.MODELO_A_USAR == 'XGBoost':
-                modelo = entrenar_modelo_xgboost(
+                # Preparar conjunto de validación (últimos 30 días del entrenamiento)
+                fecha_inicio_val = fecha_fin_train - timedelta(days=30)
+                resultado = entrenar_modelo_xgboost(
                     datos_completos, 
                     fecha_inicio_train.strftime('%Y-%m-%d'),
                     fecha_fin_train.strftime('%Y-%m-%d'),
                     params_optimizados,
                     asset_config.FEATURES,
-                    asset_config.TARGET
+                    asset_config.TARGET,
+                    use_asymmetric_loss=True,
+                    fecha_inicio_val=fecha_inicio_val.strftime('%Y-%m-%d'),
+                    fecha_fin_val=fecha_fin_train.strftime('%Y-%m-%d')
                 )
+                if resultado is not None:
+                    modelo, umbral_long = resultado
+                else:
+                    modelo = None
             else:  # RandomForest
                 modelo = entrenar_modelo_ventana(
                     datos_completos, 
@@ -315,7 +325,8 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
                 datos_completos,
                 fecha_inicio_test.strftime('%Y-%m-%d'),
                 fecha_fin_test.strftime('%Y-%m-%d'),
-                asset_config.FEATURES
+                asset_config.FEATURES,
+                umbral_long=umbral_long if asset_config.MODELO_A_USAR == 'XGBoost' else 0.5
             )
             
             if predicciones_ventana is not None and len(predicciones_ventana) > 0:

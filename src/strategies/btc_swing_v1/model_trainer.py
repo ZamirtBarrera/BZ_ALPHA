@@ -6,10 +6,11 @@ Módulo para entrenar modelos de machine learning.
 import pandas as pd
 import joblib
 import os
+import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
-from sklearn.metrics import accuracy_score, classification_report
-from typing import Optional, Dict, List, Union
+from sklearn.metrics import accuracy_score, classification_report, precision_score
+from typing import Optional, Dict, List, Union, Tuple
 import xgboost as xgb
 from src.core.logger_config import get_logger
 
@@ -17,11 +18,141 @@ from src.core.logger_config import get_logger
 logger = get_logger()
 
 
+# ============================================================================
+# FUNCIÓN OBJETIVO ASIMÉTRICA PERSONALIZADA
+# ============================================================================
+
+def asymmetric_focal_loss(y_pred: np.ndarray, dtrain: xgb.DMatrix) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Función objetivo personalizada para XGBoost que penaliza agresivamente los falsos positivos.
+    
+    En trading, un falso positivo (predecir compra cuando el precio baja) es mucho más costoso
+    que un falso negativo (perderse una subida). Esta función aplica una penalización asimétrica.
+    
+    Args:
+        y_pred: Array con las predicciones en formato raw (antes de softmax)
+                Shape: (n_samples * n_classes,) - XGBoost aplana el array
+        dtrain: DMatrix de XGBoost con las etiquetas verdaderas
+    
+    Returns:
+        Tuple (grad, hess):
+        - grad: Gradiente de la función de pérdida (shape: n_samples * n_classes)
+        - hess: Hessiano (segunda derivada) de la función de pérdida (shape: n_samples * n_classes)
+    """
+    # Parámetros de la función asimétrica
+    alpha = 2.0  # Multiplicador de penalización para falsos positivos (Long mal predicho)
+    gamma = 1.5  # Factor de focalización (enfoca en ejemplos difíciles)
+    
+    # Obtener etiquetas verdaderas del DMatrix
+    y_true = dtrain.get_label().astype(int)
+    n_samples = len(y_true)
+    n_classes = 3
+    
+    # Reshape y_pred a (n_samples, n_classes)
+    y_pred_reshaped = y_pred.reshape(n_samples, n_classes)
+    
+    # Convertir predicciones raw a probabilidades usando softmax
+    # Evitar overflow restringiendo el rango
+    y_pred_shifted = y_pred_reshaped - np.max(y_pred_reshaped, axis=1, keepdims=True)
+    exp_pred = np.exp(y_pred_shifted)
+    probs = exp_pred / (np.sum(exp_pred, axis=1, keepdims=True) + 1e-15)
+    
+    # Inicializar gradiente y hessiano
+    grad = np.zeros_like(y_pred_reshaped)
+    hess = np.zeros_like(y_pred_reshaped)
+    
+    # Convertir y_true a one-hot encoding
+    y_true_onehot = np.zeros((n_samples, n_classes))
+    for i, label in enumerate(y_true):
+        y_true_onehot[i, int(label)] = 1.0
+    
+    # Calcular gradiente y hessiano para cada clase
+    for c in range(n_classes):
+        # Probabilidad de la clase c
+        p_c = probs[:, c]
+        y_c = y_true_onehot[:, c]
+        
+        # Aplicar penalización asimétrica para falsos positivos en Long (clase 1)
+        if c == 1:  # Clase Long
+            # Si predice Long pero la verdad NO es Long, aplicar penalización alpha
+            false_positive_mask = (p_c > 0.5) & (y_c == 0)
+            penalty = np.where(false_positive_mask, alpha, 1.0)
+        else:
+            penalty = np.ones(n_samples)
+        
+        # Aplicar focal loss para enfocarse en ejemplos difíciles
+        focal_weight = (1 - p_c) ** gamma
+        
+        # Gradiente: derivada de la pérdida (cross-entropy modificado)
+        grad[:, c] = (p_c - y_c) * penalty * focal_weight
+        
+        # Hessiano: segunda derivada (aproximación)
+        hess[:, c] = p_c * (1 - p_c) * penalty * focal_weight * (1 + gamma * (1 - p_c))
+    
+    # Aplanar para devolver en formato que XGBoost espera
+    return grad.flatten(), hess.flatten()
+
+
+def optimizar_umbral_precision(modelo: xgb.XGBClassifier, X_val: pd.DataFrame, y_val: pd.Series, 
+                               clase_target: int = 1) -> float:
+    """
+    Optimiza el umbral de decisión para maximizar la Precision de la clase objetivo (Long=1).
+    
+    Args:
+        modelo: Modelo XGBoost entrenado
+        X_val: Características del conjunto de validación
+        y_val: Etiquetas verdaderas del conjunto de validación
+        clase_target: Clase para la cual optimizar el umbral (default: 1 = Long)
+    
+    Returns:
+        Mejor umbral encontrado (0.0 a 1.0)
+    """
+    try:
+        # Obtener probabilidades predichas
+        y_proba = modelo.predict_proba(X_val)
+        
+        # Probabilidades de la clase objetivo (Long)
+        proba_target = y_proba[:, clase_target]
+        
+        # Crear máscara binaria: 1 si la verdad es la clase objetivo, 0 si no
+        y_true_binary = (y_val == clase_target).astype(int)
+        
+        # Buscar mejor umbral en el rango [0.3, 0.9] con paso de 0.01
+        best_threshold = 0.5
+        best_precision = 0.0
+        
+        thresholds = np.arange(0.3, 0.9, 0.01)
+        
+        for threshold in thresholds:
+            # Predicciones binarias con este umbral
+            y_pred_binary = (proba_target >= threshold).astype(int)
+            
+            # Calcular precision (evitar división por cero)
+            if y_pred_binary.sum() > 0:
+                precision = precision_score(y_true_binary, y_pred_binary, zero_division=0)
+                
+                if precision > best_precision:
+                    best_precision = precision
+                    best_threshold = threshold
+        
+        logger.info(f"[THRESHOLD] Umbral optimizado para clase {clase_target} (Long): {best_threshold:.3f}")
+        logger.info(f"[THRESHOLD] Precision alcanzada: {best_precision:.3f}")
+        
+        return best_threshold
+        
+    except Exception as e:
+        logger.warning(f"[WARNING] Error optimizando umbral, usando 0.5 por defecto: {str(e)}")
+        return 0.5
+
+
 def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_fin_train: str,
                            params_optimizados: Optional[Dict] = None,
                            features: Optional[List[str]] = None,
                            target: str = 'Target',
-                           custom_params: Optional[Dict] = None) -> Optional[xgb.XGBClassifier]:
+                           custom_params: Optional[Dict] = None,
+                           use_asymmetric_loss: bool = True,
+                           fecha_inicio_val: Optional[str] = None,
+                           fecha_fin_val: Optional[str] = None) -> Tuple[Optional[xgb.XGBClassifier], Optional[float]]:
     """
     Entrena un XGBClassifier usando las features especificadas.
     
@@ -33,9 +164,14 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         features: Lista de características a usar (requerido)
         target: Nombre de la columna objetivo (default: 'Target')
         custom_params: Diccionario con hiperparámetros manuales (opcional). Si existe, omite Optuna.
+        use_asymmetric_loss: Si True, usa función objetivo asimétrica personalizada (default: True)
+        fecha_inicio_val: Fecha de inicio del conjunto de validación para optimizar umbral (opcional)
+        fecha_fin_val: Fecha de fin del conjunto de validación para optimizar umbral (opcional)
     
     Returns:
-        Modelo entrenado o None si hay error
+        Tuple (modelo, umbral_optimizado):
+        - modelo: Modelo entrenado o None si hay error
+        - umbral_optimizado: Umbral optimizado para clase Long (1) o None
     """
     if features is None:
         logger.error("[ERROR] Se requiere especificar las features para entrenar el modelo")
@@ -97,6 +233,25 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             clase_nombre = {0: "Neutral", 1: "Long", 2: "Short"}.get(clase, f"Clase_{clase}")
             logger.info(f"        - {clase_nombre}: {peso:.3f}")
         
+        # Preparar conjunto de validación para optimización de umbral (si se proporciona)
+        X_val = None
+        y_val = None
+        umbral_optimizado = None
+        
+        if fecha_inicio_val and fecha_fin_val:
+            try:
+                datos_val = datos.loc[fecha_inicio_val:fecha_fin_val].copy()
+                if len(datos_val) > 0:
+                    X_val = datos_val[features].copy()
+                    y_val = datos_val[target].copy()
+                    # Eliminar valores nulos
+                    mask = ~(X_val.isnull().any(axis=1) | y_val.isnull())
+                    X_val = X_val[mask]
+                    y_val = y_val[mask]
+                    logger.info(f"[MODEL] Conjunto de validación preparado: {len(X_val)} muestras")
+            except Exception as e:
+                logger.warning(f"[WARNING] Error preparando conjunto de validación: {str(e)}")
+        
         # Crear y entrenar el modelo XGBoost
         # PRIORIDAD: custom_params > params_optimizados > default
         if custom_params is not None:
@@ -104,37 +259,133 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             for param, value in custom_params.items():
                 logger.info(f"[MODEL]    - {param}: {value}")
             
-            # Parámetros fijos para clasificación multiclase
-            params_fijos = {
-                'objective': 'multi:softmax',
-                'num_class': 3,
-                'eval_metric': 'mlogloss',
-                'random_state': 42,
-                'n_jobs': -1
-            }
-            
-            # Combinar parámetros custom con parámetros fijos (los fijos sobrescriben si hay conflicto)
-            params_finales = {**custom_params, **params_fijos}
-            
-            modelo = xgb.XGBClassifier(**params_finales)
+            # Si usamos función objetivo personalizada, usar API de bajo nivel (xgb.train)
+            if use_asymmetric_loss:
+                logger.info("[MODEL] 🎯 Usando función objetivo ASIMÉTRICA personalizada (API de bajo nivel)")
+                
+                # Preparar DMatrix para entrenamiento
+                dtrain = xgb.DMatrix(X_train, label=y_train)
+                
+                # Parámetros para xgb.train (obj es para función personalizada)
+                params_train = {
+                    'num_class': 3,
+                    'eval_metric': 'mlogloss',
+                    'max_depth': custom_params.get('max_depth', 4) if custom_params else 4,
+                    'learning_rate': custom_params.get('learning_rate', 0.05) if custom_params else 0.05,
+                    'subsample': custom_params.get('subsample', 0.8) if custom_params else 0.8,
+                    'colsample_bytree': custom_params.get('colsample_bytree', 0.8) if custom_params else 0.8,
+                    'random_state': 42
+                }
+                
+                # Entrenar con API de bajo nivel usando obj para función personalizada
+                booster = xgb.train(
+                    params_train,
+                    dtrain,
+                    num_boost_round=custom_params.get('n_estimators', 100) if custom_params else 100,
+                    obj=asymmetric_focal_loss  # Función objetivo personalizada
+                )
+                
+                # Convertir a XGBClassifier para compatibilidad
+                # Crear modelo base y entrenarlo brevemente para inicializar atributos
+                modelo_base = xgb.XGBClassifier(
+                    n_estimators=1,  # Mínimo para inicializar
+                    max_depth=params_train['max_depth'],
+                    learning_rate=params_train['learning_rate'],
+                    objective='multi:softmax',
+                    num_class=3,
+                    random_state=42
+                )
+                modelo_base.fit(X_train.iloc[:min(10, len(X_train))], y_train.iloc[:min(10, len(y_train))])
+                # Reemplazar el booster con el entrenado con función personalizada
+                modelo_base._Booster = booster
+                modelo = modelo_base
+            else:
+                params_fijos = {
+                    'objective': 'multi:softmax',
+                    'num_class': 3,
+                    'eval_metric': 'mlogloss',
+                    'random_state': 42,
+                    'n_jobs': -1
+                }
+                params_finales = {**custom_params, **params_fijos}
+                modelo = xgb.XGBClassifier(**params_finales)
+                # Aplicar pesos de clases si el modelo lo soporta
+                try:
+                    sample_weights = y_train.map(class_weights).values
+                    logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo con pesos de clases...")
+                    modelo.fit(X_train, y_train, sample_weight=sample_weights)
+                except Exception as e:
+                    logger.warning(f"[WARNING] No se pudieron aplicar pesos de clases: {str(e)}")
+                    logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo sin pesos...")
+                    modelo.fit(X_train, y_train)
         elif params_optimizados is not None:
             logger.info("[MODEL] ✅ Usando hiperparámetros OPTIMIZADOS por Optuna:")
             for param, value in params_optimizados.items():
                 logger.info(f"[MODEL]    - {param}: {value}")
             
-            # Parámetros fijos para clasificación multiclase (Configuración Agresiva V2)
-            params_fijos = {
-                'objective': 'multi:softmax',
-                'num_class': 3,
-                'eval_metric': 'mlogloss',
-                'random_state': 42,
-                'n_jobs': -1
-            }
-            
-            # Combinar parámetros optimizados con parámetros fijos (los fijos sobrescriben si hay conflicto)
-            params_finales = {**params_optimizados, **params_fijos}
-            
-            modelo = xgb.XGBClassifier(**params_finales)
+            # Si usamos función objetivo personalizada, usar API de bajo nivel
+            if use_asymmetric_loss:
+                logger.info("[MODEL] 🎯 Usando función objetivo ASIMÉTRICA personalizada (API de bajo nivel)")
+                
+                # Preparar DMatrix
+                dtrain = xgb.DMatrix(X_train, label=y_train)
+                
+                # Parámetros para xgb.train (obj es para función personalizada)
+                params_train = {
+                    'num_class': 3,
+                    'eval_metric': 'mlogloss',
+                    'max_depth': params_optimizados.get('max_depth', 8),
+                    'learning_rate': params_optimizados.get('learning_rate', 0.1),
+                    'subsample': params_optimizados.get('subsample', 0.9),
+                    'colsample_bytree': params_optimizados.get('colsample_bytree', 0.9),
+                    'gamma': params_optimizados.get('gamma', 0.1),
+                    'min_child_weight': params_optimizados.get('min_child_weight', 1),
+                    'reg_alpha': params_optimizados.get('reg_alpha', 0.1),
+                    'reg_lambda': params_optimizados.get('reg_lambda', 1.0),
+                    'random_state': 42
+                }
+                
+                # Entrenar con API de bajo nivel usando obj para función personalizada
+                booster = xgb.train(
+                    params_train,
+                    dtrain,
+                    num_boost_round=params_optimizados.get('n_estimators', 100),
+                    obj=asymmetric_focal_loss  # Función objetivo personalizada
+                )
+                
+                # Convertir a XGBClassifier para compatibilidad
+                # Crear modelo base y entrenarlo brevemente para inicializar atributos
+                modelo_base = xgb.XGBClassifier(
+                    n_estimators=1,  # Mínimo para inicializar
+                    max_depth=params_train['max_depth'],
+                    learning_rate=params_train['learning_rate'],
+                    objective='multi:softmax',
+                    num_class=3,
+                    random_state=42
+                )
+                modelo_base.fit(X_train.iloc[:min(10, len(X_train))], y_train.iloc[:min(10, len(y_train))])
+                # Reemplazar el booster con el entrenado con función personalizada
+                modelo_base._Booster = booster
+                modelo = modelo_base
+            else:
+                params_fijos = {
+                    'objective': 'multi:softmax',
+                    'num_class': 3,
+                    'eval_metric': 'mlogloss',
+                    'random_state': 42,
+                    'n_jobs': -1
+                }
+                params_finales = {**params_optimizados, **params_fijos}
+                modelo = xgb.XGBClassifier(**params_finales)
+                # Aplicar pesos de clases si el modelo lo soporta
+                try:
+                    sample_weights = y_train.map(class_weights).values
+                    logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo con pesos de clases...")
+                    modelo.fit(X_train, y_train, sample_weight=sample_weights)
+                except Exception as e:
+                    logger.warning(f"[WARNING] No se pudieron aplicar pesos de clases: {str(e)}")
+                    logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo sin pesos...")
+                    modelo.fit(X_train, y_train)
         else:
             # Configuración Agresiva V2: Hiperparámetros por defecto optimizados para mayor agresividad
             logger.warning("[MODEL] ⚠️ Usando hiperparámetros POR DEFECTO - Configuración Agresiva V2:")
@@ -152,33 +403,75 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             for param, value in default_params.items():
                 logger.info(f"[MODEL]    - {param}: {value}")
             
-            modelo = xgb.XGBClassifier(
-                n_estimators=100,
-                max_depth=8,  # Configuración Agresiva V2: Aumentado para detectar patrones más complejos
-                learning_rate=0.1,
-                subsample=0.9,  # Configuración Agresiva V2: Usar más información disponible
-                colsample_bytree=0.9,  # Configuración Agresiva V2: Usar más features
-                gamma=0.1,  # Configuración Agresiva V2: Menos estricto al dividir nodos
-                min_child_weight=1,  # Configuración Agresiva V2: Permitir patrones con menos confirmación
-                reg_alpha=0.1,  # Configuración Agresiva V2: Regularización L1 ligera
-                reg_lambda=1.0,  # Configuración Agresiva V2: Regularización L2 estándar
-                objective='multi:softmax',
-                num_class=3,
-                eval_metric='mlogloss',
-                random_state=42,
-                n_jobs=-1
-            )
-        
-        # Aplicar pesos de clases si el modelo lo soporta
-        # XGBoost usa sample_weight en fit() en lugar de class_weight
-        try:
-            sample_weights = y_train.map(class_weights).values
-            logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo con pesos de clases...")
-            modelo.fit(X_train, y_train, sample_weight=sample_weights)
-        except Exception as e:
-            logger.warning(f"[WARNING] No se pudieron aplicar pesos de clases: {str(e)}")
-            logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo sin pesos...")
-            modelo.fit(X_train, y_train)
+            if use_asymmetric_loss:
+                logger.info("[MODEL] 🎯 Usando función objetivo ASIMÉTRICA personalizada (API de bajo nivel)")
+                
+                # Preparar DMatrix
+                dtrain = xgb.DMatrix(X_train, label=y_train)
+                
+                # Parámetros para xgb.train (obj es para función personalizada)
+                params_train = {
+                    'num_class': 3,
+                    'eval_metric': 'mlogloss',
+                    'max_depth': 8,
+                    'learning_rate': 0.1,
+                    'subsample': 0.9,
+                    'colsample_bytree': 0.9,
+                    'gamma': 0.1,
+                    'min_child_weight': 1,
+                    'reg_alpha': 0.1,
+                    'reg_lambda': 1.0,
+                    'random_state': 42
+                }
+                
+                # Entrenar con API de bajo nivel usando obj para función personalizada
+                booster = xgb.train(
+                    params_train,
+                    dtrain,
+                    num_boost_round=100,
+                    obj=asymmetric_focal_loss  # Función objetivo personalizada
+                )
+                
+                # Convertir a XGBClassifier para compatibilidad
+                # Crear modelo base y entrenarlo brevemente para inicializar atributos
+                modelo_base = xgb.XGBClassifier(
+                    n_estimators=1,  # Mínimo para inicializar
+                    max_depth=params_train['max_depth'],
+                    learning_rate=params_train['learning_rate'],
+                    objective='multi:softmax',
+                    num_class=3,
+                    random_state=42
+                )
+                modelo_base.fit(X_train.iloc[:min(10, len(X_train))], y_train.iloc[:min(10, len(y_train))])
+                # Reemplazar el booster con el entrenado con función personalizada
+                modelo_base._Booster = booster
+                modelo = modelo_base
+            else:
+                modelo = xgb.XGBClassifier(
+                    n_estimators=100,
+                    max_depth=8,
+                    learning_rate=0.1,
+                    subsample=0.9,
+                    colsample_bytree=0.9,
+                    gamma=0.1,
+                    min_child_weight=1,
+                    reg_alpha=0.1,
+                    reg_lambda=1.0,
+                    objective='multi:softmax',
+                    num_class=3,
+                    eval_metric='mlogloss',
+                    random_state=42,
+                    n_jobs=-1
+                )
+                # Aplicar pesos de clases si el modelo lo soporta
+                try:
+                    sample_weights = y_train.map(class_weights).values
+                    logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo con pesos de clases...")
+                    modelo.fit(X_train, y_train, sample_weight=sample_weights)
+                except Exception as e:
+                    logger.warning(f"[WARNING] No se pudieron aplicar pesos de clases: {str(e)}")
+                    logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo sin pesos...")
+                    modelo.fit(X_train, y_train)
         
         # Calcular accuracy en el conjunto de entrenamiento
         y_pred_train = modelo.predict(X_train)
@@ -211,9 +504,21 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
                         'objective', 'num_class']
         for param in params_clave:
             if param in params_usados:
-                logger.info(f"[MODEL]    - {param}: {params_usados[param]}")
+                obj_value = params_usados[param]
+                if callable(obj_value):
+                    logger.info(f"[MODEL]    - {param}: <función personalizada: asymmetric_focal_loss>")
+                else:
+                    logger.info(f"[MODEL]    - {param}: {obj_value}")
         
-        return modelo
+        # Optimizar umbral si hay conjunto de validación
+        if X_val is not None and y_val is not None and len(X_val) > 0:
+            logger.info("[MODEL] 🔍 Optimizando umbral para maximizar Precision de clase Long...")
+            umbral_optimizado = optimizar_umbral_precision(modelo, X_val, y_val, clase_target=1)
+        else:
+            logger.info("[MODEL] ⚠️ No se proporcionó conjunto de validación, usando umbral por defecto 0.5")
+            umbral_optimizado = 0.5
+        
+        return modelo, umbral_optimizado
         
     except Exception as e:
         logger.error(f"[ERROR] Error entrenando modelo XGBoost: {str(e)}")
@@ -531,9 +836,10 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
 
 def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], datos: pd.DataFrame, 
                     fecha_inicio_test: str, fecha_fin_test: str,
-                    features: Optional[List[str]] = None) -> Optional[pd.Series]:
+                    features: Optional[List[str]] = None,
+                    umbral_long: float = 0.5) -> Optional[pd.Series]:
     """
-    Realiza predicciones binarias para un período específico.
+    Realiza predicciones para un período específico usando umbral optimizado.
     
     Args:
         modelo: Modelo entrenado
@@ -541,9 +847,11 @@ def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], d
         fecha_inicio_test: Fecha de inicio del período de prueba
         fecha_fin_test: Fecha de fin del período de prueba
         features: Lista de características a usar (requerido)
+        umbral_long: Umbral para decidir clase Long (1). Si proba[Long] >= umbral_long, predice Long.
+                     Default: 0.5
     
     Returns:
-        Serie con predicciones binarias (0 o 1) o None si hay error
+        Serie con predicciones (0=Neutral, 1=Long, 2=Short) o None si hay error
     """
     if features is None:
         logger.error("[ERROR] Se requiere especificar las features para predecir")
@@ -565,8 +873,37 @@ def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], d
             logger.warning("[WARNING] Valores nulos en datos de prueba, rellenando con 0")
             X_test = X_test.fillna(0)
         
-        # Realizar predicciones binarias
-        predicciones = modelo.predict(X_test)
+        # Si es XGBoost y tenemos umbral optimizado, usar probabilidades
+        if isinstance(modelo, xgb.XGBClassifier) and umbral_long != 0.5:
+            # Obtener probabilidades
+            y_proba = modelo.predict_proba(X_test)
+            
+            # Aplicar umbral optimizado para clase Long (1)
+            proba_long = y_proba[:, 1]  # Probabilidad de clase Long
+            
+            # Inicializar predicciones con Neutral (0)
+            predicciones = np.zeros(len(X_test), dtype=int)
+            
+            # Si probabilidad de Long >= umbral, predecir Long (1)
+            predicciones[proba_long >= umbral_long] = 1
+            
+            # Para Short (2), usar la clase con mayor probabilidad entre Neutral y Short
+            # pero solo si no es Long
+            mask_no_long = predicciones == 0
+            if mask_no_long.sum() > 0:
+                # Entre Neutral (0) y Short (2), elegir el de mayor probabilidad
+                proba_neutral = y_proba[:, 0]
+                proba_short = y_proba[:, 2]
+                predicciones[mask_no_long] = np.where(
+                    proba_short[mask_no_long] > proba_neutral[mask_no_long],
+                    2,  # Short
+                    0   # Neutral
+                )
+            
+            logger.info(f"[PREDICT] Usando umbral optimizado {umbral_long:.3f} para clase Long")
+        else:
+            # Predicción estándar (sin umbral optimizado)
+            predicciones = modelo.predict(X_test)
         
         # Crear serie con las predicciones
         serie_predicciones = pd.Series(predicciones, index=datos_test.index, name='Prediccion')

@@ -8,10 +8,17 @@ Permite pruebas quirúrgicas sin afectar el entorno de producción de la flota c
 import matplotlib
 matplotlib.use('Agg')  # <--- FIX: Fuerza modo sin interfaz gráfica para evitar errores de hilos
 
+# FIX: Configurar UTF-8 para Windows
+import sys
+import io
+if sys.platform == 'win32':
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
+
 import os
 import subprocess
-import sys
 import importlib
+import argparse
 from pathlib import Path
 from typing import List, Tuple, Optional
 from datetime import datetime
@@ -218,11 +225,12 @@ def execute_training(asset_name: str, strategy: str = DEFAULT_STRATEGY) -> Tuple
         return False, error_msg
 
 
-def train_lab(strategy: str = DEFAULT_STRATEGY) -> Tuple[List[str], List[Tuple[str, str]]]:
+def train_lab(assets: List[str] = None, strategy: str = DEFAULT_STRATEGY) -> Tuple[List[str], List[Tuple[str, str]]]:
     """
     Entrena modelos para los activos del laboratorio definidos en LAB_ASSETS.
     
     Args:
+        assets: Lista de activos a entrenar (si es None, usa LAB_ASSETS)
         strategy: Nombre de la estrategia a usar
     
     Returns:
@@ -230,9 +238,12 @@ def train_lab(strategy: str = DEFAULT_STRATEGY) -> Tuple[List[str], List[Tuple[s
         - activos_exitosos: Lista de nombres de activos entrenados exitosamente
         - activos_fallidos: Lista de tuplas (nombre_activo, mensaje_error)
     """
-    logger.info(f"[LAB] 📊 Total de activos del laboratorio a entrenar: {len(LAB_ASSETS)}")
+    if assets is None:
+        assets = LAB_ASSETS
+    
+    logger.info(f"[LAB] 📊 Total de activos del laboratorio a entrenar: {len(assets)}")
     logger.info(f"[LAB] 🎯 Estrategia: {strategy}")
-    logger.info(f"[LAB] 📋 Activos: {', '.join(LAB_ASSETS)}")
+    logger.info(f"[LAB] 📋 Activos: {', '.join(assets)}")
     logger.info("=" * 80)
     
     # Listas para resultados
@@ -240,7 +251,7 @@ def train_lab(strategy: str = DEFAULT_STRATEGY) -> Tuple[List[str], List[Tuple[s
     failed = []
     
     # Iterar sobre cada activo
-    for i, asset_name in enumerate(LAB_ASSETS, 1):
+    for i, asset_name in enumerate(assets, 1):
         print(f"\n{'='*80}")
         print(f"[LAB] [{i}/{len(LAB_ASSETS)}] Procesando activo: {asset_name.upper()}")
         print(f"{'='*80}")
@@ -307,13 +318,22 @@ def print_summary(successful: List[str], failed: List[Tuple[str, str]]):
 
 def main():
     """Función principal del entrenador de laboratorio."""
+    parser = argparse.ArgumentParser(description='Entrenador de Laboratorio BZ Alpha')
+    parser.add_argument('--asset', type=str, help='Activo específico a entrenar (ej: ltc_usd)')
+    args = parser.parse_args()
+    
+    # Si se proporciona --asset, usar solo ese activo
+    assets_to_train = LAB_ASSETS.copy()
+    if args.asset:
+        assets_to_train = [args.asset]
+    
     start_time = datetime.now()
     
     print("=" * 80)
     print("BZ ALPHA - ENTRENADOR DE LABORATORIO (AISLADO)")
     print("=" * 80)
     print(f"Inicio: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
-    print(f"Activos del laboratorio: {', '.join(LAB_ASSETS)}")
+    print(f"Activos del laboratorio: {', '.join(assets_to_train)}")
     print()
     
     logger.info("=" * 80)
@@ -322,7 +342,7 @@ def main():
     
     try:
         # Entrenar activos del laboratorio
-        successful, failed = train_lab()
+        successful, failed = train_lab(assets=assets_to_train)
         
         # Imprimir resumen
         print_summary(successful, failed)

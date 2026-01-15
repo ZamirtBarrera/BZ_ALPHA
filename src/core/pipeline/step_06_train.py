@@ -54,16 +54,28 @@ def ejecutar_paso_6(
     # Detectar si existe MODEL_PARAMS en la configuración del activo (inyección de dependencias)
     model_params = getattr(asset_config, 'MODEL_PARAMS', None)
 
+    umbral_long = 0.5  # Default
     if asset_config.MODELO_A_USAR == 'XGBoost':
-        modelo_final = model_trainer.entrenar_modelo_xgboost(
+        # Preparar conjunto de validación (últimos 30 días del entrenamiento)
+        from datetime import timedelta
+        fecha_inicio_val = fecha_fin_final - timedelta(days=30)
+        
+        resultado = model_trainer.entrenar_modelo_xgboost(
             datos=datos_completos,
             fecha_inicio_train=fecha_inicio_final.strftime('%Y-%m-%d'),
             fecha_fin_train=fecha_fin_final.strftime('%Y-%m-%d'),
             params_optimizados=best_params,
             features=asset_config.FEATURES,
             target=asset_config.TARGET,
-            custom_params=model_params
+            custom_params=model_params,
+            use_asymmetric_loss=True,
+            fecha_inicio_val=fecha_inicio_val.strftime('%Y-%m-%d'),
+            fecha_fin_val=fecha_fin_final.strftime('%Y-%m-%d')
         )
+        if resultado is not None:
+            modelo_final, umbral_long = resultado
+        else:
+            modelo_final = None
     else:
         modelo_final = model_trainer.entrenar_modelo_ventana(
             datos_completos,
@@ -113,6 +125,12 @@ def ejecutar_paso_6(
         'tsl_optimo': mejor_compuesto['TSL'],
         'num_features': len(asset_config.FEATURES)
     }
+    
+    # Agregar umbral optimizado si es XGBoost
+    if asset_config.MODELO_A_USAR == 'XGBoost':
+        metadata['umbral_long_optimizado'] = float(umbral_long)
+        metadata['use_asymmetric_loss'] = True
+        logger.info(f"[METADATA] Umbral optimizado para clase Long: {umbral_long:.3f}")
 
     ruta_modelo = f'models/bz_alpha_model_{asset_name}.joblib'
     logger.info(f"[MODEL] Guardando modelo en: {ruta_modelo}")

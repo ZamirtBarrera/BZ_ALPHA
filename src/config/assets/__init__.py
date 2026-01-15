@@ -6,9 +6,7 @@ Configuraciones específicas para cada activo soportado.
 # Lista de todos los activos disponibles en la flota
 AVAILABLE_ASSETS = [
     'aapl',      # Apple Inc.
-    'ada_usd',   # Cardano
     'amd',       # Advanced Micro Devices
-    'bnb_usd',   # Binance Coin
     'btc_usd',   # Bitcoin
     'coin',      # Coinbase
     'doge_usd',  # Dogecoin
@@ -22,7 +20,6 @@ AVAILABLE_ASSETS = [
     'nvda',      # NVIDIA Corporation
     'pltr',      # Palantir Technologies
     'smci',      # Super Micro Computer
-    'sol_usd',   # Solana
     'tsla',      # Tesla Inc.
     'xrp_usd',   # Ripple
 ]

@@ -238,10 +238,34 @@ def generar_prediccion(modelo_info: Dict[str, Any], datos_con_features: pd.DataF
             logger.warning("[PREDICT] ⚠️ Valores NaN detectados, rellenando con 0")
             X_prediccion = X_prediccion.fillna(0)
         
+        # Obtener umbral optimizado de metadata si está disponible
+        metadata = modelo_info.get('metadata', {})
+        umbral_long = metadata.get('umbral_long_optimizado', 0.5)
+        
         # Realizar predicción
         logger.debug("[PREDICT] Realizando predicción con el modelo...")
-        prediccion = modelo.predict(X_prediccion)[0]
-        logger.debug(f"[PREDICT] Predicción del modelo: {prediccion} ({'COMPRA' if prediccion == 1 else 'VENTA/MANTENER'})")
+        
+        # Si es XGBoost y tenemos umbral optimizado, usar probabilidades
+        import xgboost as xgb
+        if isinstance(modelo, xgb.XGBClassifier) and umbral_long != 0.5:
+            y_proba = modelo.predict_proba(X_prediccion)
+            proba_long = y_proba[0, 1]  # Probabilidad de clase Long
+            
+            # Aplicar umbral optimizado
+            if proba_long >= umbral_long:
+                prediccion = 1  # Long
+            else:
+                # Entre Neutral (0) y Short (2), elegir el de mayor probabilidad
+                if y_proba[0, 2] > y_proba[0, 0]:
+                    prediccion = 2  # Short
+                else:
+                    prediccion = 0  # Neutral
+            
+            logger.debug(f"[PREDICT] Probabilidad Long: {proba_long:.3f}, Umbral: {umbral_long:.3f}")
+            logger.debug(f"[PREDICT] Predicción del modelo: {prediccion} ({'COMPRA' if prediccion == 1 else 'VENTA' if prediccion == 2 else 'MANTENER'})")
+        else:
+            prediccion = modelo.predict(X_prediccion)[0]
+            logger.debug(f"[PREDICT] Predicción del modelo: {prediccion} ({'COMPRA' if prediccion == 1 else 'VENTA/MANTENER'})")
         
         return prediccion
         

@@ -9,9 +9,16 @@ Ejecuta backtesting para los activos específicos del laboratorio y genera un re
 import matplotlib
 matplotlib.use('Agg')  # <--- FIX: Fuerza modo sin interfaz gráfica para evitar errores de hilos
 
-import os
+# FIX: Configurar UTF-8 para Windows
 import sys
+import io
+if sys.platform == 'win32':
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
+
+import os
 import importlib
+import argparse
 import joblib
 import pandas as pd
 from pathlib import Path
@@ -130,6 +137,11 @@ def ejecutar_backtest_activo(asset_name: str) -> Optional[Dict]:
         features = modelo_info['features']
         metadata = modelo_info.get('metadata', {})
         
+        # Extraer umbral optimizado si está disponible
+        umbral_long = metadata.get('umbral_long_optimizado', 0.5)
+        if umbral_long != 0.5:
+            logger.info(f"[LAB-AUDIT] Usando umbral optimizado para Long: {umbral_long:.3f}")
+        
         # Extraer best_params si están disponibles (manejo robusto de None)
         best_params_raw = metadata.get('best_params_optuna')
         if best_params_raw is None:
@@ -192,7 +204,8 @@ def ejecutar_backtest_activo(asset_name: str) -> Optional[Dict]:
             datos_con_features,
             fecha_inicio,
             fecha_fin,
-            features
+            features,
+            umbral_long=umbral_long
         )
         
         if predicciones is None or len(predicciones) == 0:
@@ -278,21 +291,27 @@ def ejecutar_backtest_activo(asset_name: str) -> Optional[Dict]:
         }
 
 
-def audit_lab() -> pd.DataFrame:
+def audit_lab(assets: List[str] = None) -> pd.DataFrame:
     """
     Ejecuta auditoría para los activos del laboratorio definidos en LAB_ASSETS.
+    
+    Args:
+        assets: Lista de activos a auditar (si es None, usa LAB_ASSETS)
     
     Returns:
         DataFrame con los resultados
     """
-    logger.info(f"[LAB-AUDIT] 📊 Total de activos del laboratorio a auditar: {len(LAB_ASSETS)}")
-    logger.info(f"[LAB-AUDIT] 📋 Activos: {', '.join(LAB_ASSETS)}")
+    if assets is None:
+        assets = LAB_ASSETS
+    
+    logger.info(f"[LAB-AUDIT] 📊 Total de activos del laboratorio a auditar: {len(assets)}")
+    logger.info(f"[LAB-AUDIT] 📋 Activos: {', '.join(assets)}")
     logger.info("=" * 80)
     
     resultados = []
     
     # Procesar cada activo del laboratorio
-    for i, asset_name in enumerate(LAB_ASSETS, 1):
+    for i, asset_name in enumerate(assets, 1):
         logger.info(f"\n[LAB-AUDIT] [{i}/{len(LAB_ASSETS)}] Procesando: {asset_name}")
         
         resultado = ejecutar_backtest_activo(asset_name)
@@ -447,13 +466,22 @@ def imprimir_mini_resumen(df: pd.DataFrame):
 
 def main():
     """Función principal."""
+    parser = argparse.ArgumentParser(description='Auditor de Laboratorio BZ Alpha')
+    parser.add_argument('--asset', type=str, help='Activo específico a auditar (ej: ltc_usd)')
+    args = parser.parse_args()
+    
+    # Si se proporciona --asset, usar solo ese activo
+    assets_to_audit = LAB_ASSETS.copy()
+    if args.asset:
+        assets_to_audit = [args.asset]
+    
     start_time = datetime.now()
     
     print("=" * 100)
     print("BZ ALPHA - AUDITOR DE LABORATORIO (AISLADO)")
     print("=" * 100)
     print(f"Inicio: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
-    print(f"Activos del laboratorio: {', '.join(LAB_ASSETS)}")
+    print(f"Activos del laboratorio: {', '.join(assets_to_audit)}")
     print()
     
     logger.info("=" * 80)
@@ -462,7 +490,7 @@ def main():
     
     try:
         # Ejecutar auditoría
-        df = audit_lab()
+        df = audit_lab(assets=assets_to_audit)
         
         if df.empty:
             logger.error("[LAB-AUDIT] ❌ No se generaron resultados")
