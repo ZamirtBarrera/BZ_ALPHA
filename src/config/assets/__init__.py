@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 """
 BZ Alpha - Configuraciones de Activos
 Configuraciones específicas para cada activo soportado.
@@ -27,12 +26,5 @@ AVAILABLE_ASSETS = [
     'tsla',      # Tesla Inc.
     'xrp_usd',   # Ripple
 ]
-=======
-
-
-
-
-
->>>>>>> main
 
 __all__ = AVAILABLE_ASSETS

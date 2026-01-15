@@ -37,8 +37,7 @@ def encontrar_modelo_mas_reciente(asset_name: str) -> Optional[str]:
     
     # Ordenar por fecha de modificación (más reciente primero)
     modelo_mas_reciente = max(modelos, key=os.path.getmtime)
-    logger.info(f"[MODEL] ✅ Modelo encontrado: {modelo_mas_reciente}")
-    logger.info(f"[MODEL] Fecha de modificación: {datetime.fromtimestamp(os.path.getmtime(modelo_mas_reciente))}")
+    logger.debug(f"[MODEL] Modelo encontrado: {modelo_mas_reciente}")
     
     return modelo_mas_reciente
 
@@ -54,7 +53,7 @@ def cargar_modelo_con_metadata(ruta_modelo: str) -> Optional[Dict[str, Any]]:
         Diccionario con 'modelo', 'metadata', 'features', 'target', 'adx_threshold' o None si hay error
     """
     try:
-        logger.info(f"[MODEL] Cargando modelo desde: {ruta_modelo}")
+        logger.debug(f"[MODEL] Cargando modelo desde: {ruta_modelo}")
         modelo_cargado = joblib.load(ruta_modelo)
         
         modelo = modelo_cargado.get('modelo')
@@ -66,30 +65,31 @@ def cargar_modelo_con_metadata(ruta_modelo: str) -> Optional[Dict[str, Any]]:
             logger.error("[MODEL] ❌ El modelo cargado no contiene un modelo válido")
             return None
         
-        logger.info("[MODEL] ✅ Modelo cargado exitosamente")
-        logger.info(f"[MODEL] Features: {len(features)} características")
-        logger.info(f"[MODEL] Target: {target}")
-        
-        if metadata:
-            logger.info("[MODEL] Metadata del modelo:")
-            for key, value in metadata.items():
-                logger.info(f"        - {key}: {value}")
-        
         # Extraer adx_threshold de los best_params_optuna en metadata
         adx_threshold = None
         if 'best_params_optuna' in metadata and metadata['best_params_optuna']:
             best_params = metadata['best_params_optuna']
             if isinstance(best_params, dict) and 'adx_threshold' in best_params:
                 adx_threshold = best_params['adx_threshold']
-                logger.info(f"[MODEL] ✅ ADX Threshold extraído: {adx_threshold}")
+                logger.debug(f"[MODEL] ADX Threshold extraído: {adx_threshold}")
             else:
-                logger.warning("[MODEL] ⚠️ best_params_optuna no contiene adx_threshold")
+                logger.debug("[MODEL] best_params_optuna no contiene adx_threshold")
         else:
-            logger.warning("[MODEL] ⚠️ No se encontró best_params_optuna en metadata, usando valor por defecto")
+            logger.debug("[MODEL] No se encontró best_params_optuna en metadata, usando valor por defecto")
             adx_threshold = 20  # Valor conservador por defecto
         
         if adx_threshold is None:
             adx_threshold = 20  # Fallback a valor por defecto
+        
+        # Logs de metadata movidos a DEBUG
+        logger.debug(f"[MODEL] Features: {len(features)} características")
+        logger.debug(f"[MODEL] Target: {target}")
+        if metadata:
+            logger.debug("[MODEL] Metadata del modelo:")
+            for key, value in metadata.items():
+                logger.debug(f"        - {key}: {value}")
+        
+        logger.info("[MODEL] ✅ Modelo cargado")
         
         return {
             'modelo': modelo,
@@ -142,7 +142,7 @@ def calcular_features(datos_raw: pd.DataFrame, strategy_modules: Dict[str, objec
         DataFrame con features calculadas o None si hay error
     """
     try:
-        logger.info("[FEATURES] Calculando características técnicas...")
+        logger.debug("[FEATURES] Calculando características técnicas...")
         feature_engineering = strategy_modules.get('feature_engineering')
         
         if feature_engineering is None:
@@ -155,7 +155,7 @@ def calcular_features(datos_raw: pd.DataFrame, strategy_modules: Dict[str, objec
             logger.error("[FEATURES] ❌ No se pudieron calcular las características")
             return None
         
-        logger.info(f"[FEATURES] ✅ Features calculadas: {len(datos_con_features.columns)} columnas")
+        logger.debug(f"[FEATURES] Features calculadas: {len(datos_con_features.columns)} columnas")
         return datos_con_features
         
     except Exception as e:
@@ -239,9 +239,9 @@ def generar_prediccion(modelo_info: Dict[str, Any], datos_con_features: pd.DataF
             X_prediccion = X_prediccion.fillna(0)
         
         # Realizar predicción
-        logger.info("[PREDICT] Realizando predicción con el modelo...")
+        logger.debug("[PREDICT] Realizando predicción con el modelo...")
         prediccion = modelo.predict(X_prediccion)[0]
-        logger.info(f"[PREDICT] ✅ Predicción del modelo: {prediccion} ({'COMPRA' if prediccion == 1 else 'VENTA/MANTENER'})")
+        logger.debug(f"[PREDICT] Predicción del modelo: {prediccion} ({'COMPRA' if prediccion == 1 else 'VENTA/MANTENER'})")
         
         return prediccion
         

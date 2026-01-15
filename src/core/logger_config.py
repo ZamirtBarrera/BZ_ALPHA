@@ -11,7 +11,7 @@ import os
 from logging.handlers import RotatingFileHandler
 
 
-def setup_logging(log_level: int = logging.DEBUG) -> logging.Logger:
+def setup_logging(log_level: int = logging.INFO) -> logging.Logger:
     """
     Configura y retorna el logger principal de BZ Alpha.
     
@@ -20,18 +20,29 @@ def setup_logging(log_level: int = logging.DEBUG) -> logging.Logger:
     2. Archivo de log (FileHandler) - Para persistencia y auditoría
     
     Args:
-        log_level: Nivel de logging (por defecto DEBUG para debugging)
+        log_level: Nivel de logging (por defecto INFO para salida ejecutiva minimalista)
     
     Returns:
         Logger configurado y listo para usar
-    
-    NOTA: Nivel DEBUG activado por defecto para depuración del backtester v3.0
     """
     # Crear directorio de logs si no existe
     logs_dir = 'logs'
     if not os.path.exists(logs_dir):
         os.makedirs(logs_dir)
         print(f"[SETUP] Directorio '{logs_dir}/' creado")
+    
+    # ========================================================================
+    # SILENCIAR LIBRERÍAS EXTERNAS (Salida Ejecutiva Minimalista)
+    # ========================================================================
+    # Configurar librerías externas a nivel WARNING/ERROR para reducir ruido
+    logging.getLogger('urllib3').setLevel(logging.WARNING)
+    logging.getLogger('urllib3.connectionpool').setLevel(logging.WARNING)
+    logging.getLogger('yfinance').setLevel(logging.WARNING)
+    logging.getLogger('peewee').setLevel(logging.WARNING)
+    logging.getLogger('matplotlib').setLevel(logging.WARNING)
+    logging.getLogger('matplotlib.font_manager').setLevel(logging.ERROR)
+    logging.getLogger('faker').setLevel(logging.WARNING)
+    logging.getLogger('PIL').setLevel(logging.WARNING)
     
     # Nombre del logger principal
     logger_name = 'BZ_ALPHA'

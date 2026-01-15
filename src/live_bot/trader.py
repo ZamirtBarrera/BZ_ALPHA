@@ -298,10 +298,7 @@ def calcular_tamaño_posicion(info_cuenta: Dict[str, Any], precio_actual: float,
             logger.error(f"[TRADE] Monto USD: ${monto_usd:,.2f}, Precio: ${precio_actual:,.2f}")
             return None
         
-        logger.info(f"[TRADE] Equity total: ${total_equity:,.2f}")
-        logger.info(f"[TRADE] Monto por trade (Smart Scale): ${monto_usd:,.2f}")
-        logger.info(f"[TRADE] Cantidad a comprar: {cantidad_activo:.8f}")
-        logger.info(f"[TRADE] Precio estimado: ${precio_actual:,.2f}")
+        logger.debug(f"[TRADE] Equity: ${total_equity:,.2f} | Monto: ${monto_usd:,.2f} | Cantidad: {cantidad_activo:.8f} | Precio: ${precio_actual:,.2f}")
         
         return cantidad_activo
         

@@ -1,6 +1,59 @@
 # BZ Alpha - Technical Whitepaper
 
-**El Cerebro: Arquitectura, Pipeline de Machine Learning y Gestión de Riesgo**
+**Evolución del Cerebro: Optimización y Roadmap Tecnológico**
+
+---
+
+## 🛠️ Estado Actual del Motor ML (XGBoost)
+
+Actualmente, BZ Alpha utiliza una implementación **robusta pero estándar** de XGBoost.
+
+### Utilización de Potencia: ~40%
+Estamos utilizando las capacidades base:
+- ✅ Árboles de decisión potenciados por gradiente.
+- ✅ Optimización de hiperparámetros básicos (Depth, Learning Rate, Subsample) con Optuna.
+- ✅ Prevención de Overfitting mediante Walk-Forward CV.
+
+### Potencial Latente (El 60% restante)
+Aún no hemos desbloqueado las capacidades avanzadas ("Alpha Generation") de XGBoost:
+
+1. **Funciones Objetivo Personalizadas (Custom Objective Functions):**
+   - *Actual:* Minimizamos el error cuadrático (RMSE) o LogLoss.
+   - *Potencial:* Escribir una función matemática propia para que XGBoost minimice directamente el "Negative Sharpe Ratio" o maximice el "Profit Factor" durante el entrenamiento.
+
+2. **Restricciones Monótonas (Monotonic Constraints):**
+   - *Potencial:* Forzar al modelo a respetar lógica de mercado (ej: "Si el volumen es 0, la probabilidad de compra NO puede subir"). Esto elimina el ruido estadístico.
+
+3. **Interacción de Características (Feature Interaction Constraints):**
+   - *Potencial:* Enseñar al modelo explícitamente qué indicadores deben cruzarse (ej: RSI solo importa si la Volatilidad es alta).
+
+4. **GPU Acceleration (CUDA):**
+   - *Potencial:* Acelerar el entrenamiento 10x para permitir optimizaciones más profundas en tiempo real.
+
+---
+
+## ⚠️ Gestión de Errores y API (Refactorización)
+
+Debido a inconsistencias en el entorno de Paper Trading, se ha implementado una nueva capa de defensa en `broker_connection.py`:
+
+1. **Validación Previa de Activos ("Early Check"):** Antes de analizar un activo, se consulta a la API si es `tradeable`. Si no, se descarta (Skip) para ahorrar cómputo.
+   - Método: `obtener_simbolo_alpaca()` valida `asset.tradable` antes de proceder.
+   - Beneficio: Evita procesamiento innecesario de activos no disponibles.
+
+2. **Sincronización de Estado Forzada:** Para evitar errores de `qty must be > 0`, el sistema ahora prioriza el saldo reportado por la API sobre el estado local en base de datos.
+   - Método: `check_asset_availability()` y uso de `qty_available` de la API en lugar de estado local.
+   - Proceso: Antes de ventas, se obtiene posición fresca de la API y se usa `qty_available` directamente.
+   - Beneficio: Elimina desincronización entre BD local y API.
+
+3. **Resolución de Símbolos Agnóstica:** Un sistema de traducción automática intenta múltiples formatos (`ADA-USD`, `ADA/USD`, `ADAUSD`) antes de fallar.
+   - Método: `obtener_simbolo_alpaca()` con "Smart Symbol Resolution" que prueba variantes en orden de prioridad.
+   - Prioridad: `BASE/USD` (formato Alpaca) → `BASEUSD` (compacto) → `BASE-USD` (Yahoo/Yfinance).
+   - Beneficio: Resuelve problemas de formato de símbolos entre diferentes fuentes de datos.
+
+4. **Limpieza Agresiva de Órdenes Pendientes:** Antes de ventas o Stop Loss, se cancelan todas las órdenes pendientes para liberar fondos bloqueados.
+   - Método: `cancelar_ordenes_pendientes()` con normalización agnóstica de símbolos.
+   - Proceso: Obtiene TODAS las órdenes abiertas, normaliza símbolos, y cancela coincidencias.
+   - Espera: 10 segundos después de cancelaciones para liberación de fondos en Alpaca.
 
 ---
 
@@ -446,8 +499,8 @@ Si un modelo falla estos criterios, se marca como "FALLIDO" pero se guarda para 
 
 ---
 
-**Documentación Técnica v1.0**  
-*Última actualización: 2025-01-XX*
+**Documentación Técnica v2.0**  
+*Última actualización: Enero 2026*
 
 
 

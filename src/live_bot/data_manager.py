@@ -32,8 +32,7 @@ def obtener_datos_alpaca(alpaca: AlpacaConnection, ticker: str, dias: int = 365)
         DataFrame con datos OHLCV o None si hay error
     """
     try:
-        logger.info(f"[DATA] Obteniendo últimos {dias} días de datos de Alpaca para {ticker}...")
-        logger.info(f"[DATA] Esto garantiza que indicadores largos (SMA_200, etc.) se calculen correctamente")
+        logger.debug(f"[DATA] Obteniendo últimos {dias} días de datos de Alpaca para {ticker}...")
         
         # Intentar obtener datos de Alpaca
         barras = None
@@ -47,7 +46,7 @@ def obtener_datos_alpaca(alpaca: AlpacaConnection, ticker: str, dias: int = 365)
             # Detectar errores específicos de Alpaca Free que bloquean data SIP
             if '403' in error_alpaca or 'Forbidden' in error_alpaca or 'Subscription' in error_alpaca:
                 logger.warning(f"[DATA] ⚠️ Alpaca bloqueó acceso a datos (403/Subscription): {error_alpaca}")
-                logger.info(f"[DATA] Activando fallback a yfinance...")
+                logger.debug(f"[DATA] Activando fallback a yfinance...")
                 usar_fallback = True
             else:
                 # Re-lanzar excepciones no relacionadas con bloqueo de datos
@@ -59,7 +58,7 @@ def obtener_datos_alpaca(alpaca: AlpacaConnection, ticker: str, dias: int = 365)
             fecha_hoy = datetime.now().date()
             usar_fallback = True
             logger.warning(f"[DATA] ⚠️ Alpaca devolvió DataFrame vacío o None para {ticker}")
-            logger.info(f"[DATA] Activando fallback a yfinance...")
+            logger.debug(f"[DATA] Activando fallback a yfinance...")
         
         # FALLBACK A YFINANCE: Si Alpaca falló o está bloqueado
         if usar_fallback:
@@ -81,8 +80,7 @@ def obtener_datos_alpaca(alpaca: AlpacaConnection, ticker: str, dias: int = 365)
                 if not ('/' in ticker or '-' in ticker):
                     ticker_yf = ticker.upper()
                 
-                logger.info(f"[DATA] Descargando {dias} días de {ticker_yf} desde yfinance...")
-                logger.info(f"[DATA] Rango: {fecha_inicio.date()} a {fecha_fin.date()}")
+                logger.debug(f"[DATA] Descargando {dias} días de {ticker_yf} desde yfinance...")
                 
                 # Descargar datos de yfinance
                 datos_yf = yf.download(
@@ -139,8 +137,7 @@ def obtener_datos_alpaca(alpaca: AlpacaConnection, ticker: str, dias: int = 365)
                 # Ordenar por fecha (ascendente)
                 df_yf.sort_index(inplace=True)
                 
-                logger.info(f"[DATA] ✅ Datos obtenidos desde yfinance: {len(df_yf)} registros")
-                logger.info(f"[DATA] Período: {df_yf.index[0].date()} a {df_yf.index[-1].date()}")
+                logger.debug(f"[DATA] Datos obtenidos desde yfinance: {len(df_yf)} registros")
                 
                 # Continuar con el procesamiento normal usando df_yf como barras
                 barras = df_yf
@@ -210,8 +207,7 @@ def obtener_datos_alpaca(alpaca: AlpacaConnection, ticker: str, dias: int = 365)
                 if not ('/' in ticker or '-' in ticker):
                     ticker_yf = ticker.upper()
                 
-                logger.info(f"[DATA] Descargando {dias} días de {ticker_yf} desde yfinance...")
-                logger.info(f"[DATA] Rango: {fecha_inicio.date()} a {fecha_fin.date()}")
+                logger.debug(f"[DATA] Descargando {dias} días de {ticker_yf} desde yfinance...")
                 
                 # Descargar datos de yfinance
                 datos_yf = yf.download(
@@ -266,8 +262,7 @@ def obtener_datos_alpaca(alpaca: AlpacaConnection, ticker: str, dias: int = 365)
                 # Ordenar por fecha (ascendente)
                 df_yf.sort_index(inplace=True)
                 
-                logger.info(f"[DATA] ✅ Datos obtenidos desde yfinance: {len(df_yf)} registros")
-                logger.info(f"[DATA] Período: {df_yf.index[0].date()} a {df_yf.index[-1].date()}")
+                logger.debug(f"[DATA] Datos obtenidos desde yfinance: {len(df_yf)} registros")
                 
                 # Continuar con el procesamiento normal usando df_yf como barras
                 barras = df_yf
@@ -405,10 +400,7 @@ def obtener_datos_alpaca(alpaca: AlpacaConnection, ticker: str, dias: int = 365)
         # Ordenar por fecha (ascendente)
         df.sort_index(inplace=True)
         
-        logger.info(f"[DATA] ✅ Datos obtenidos y procesados: {len(df)} registros")
-        logger.info(f"[DATA] Período: {df.index[0].date()} a {df.index[-1].date()}")
-        logger.debug(f"[DATA] DEBUG: Columnas finales: {list(df.columns)}")
-        logger.debug(f"[DATA] DEBUG: Tipo de índice final: {type(df.index)}")
+        logger.info(f"[DATA] ✅ Datos cargados para {ticker} ({len(df)} registros)")
         
         return df
         

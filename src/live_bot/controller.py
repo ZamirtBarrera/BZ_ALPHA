@@ -197,10 +197,9 @@ class LiveTradingBot:
         }
         
         try:
-            logger.info("=" * 80)
-            logger.info("🔄 EJECUTANDO ITERACIÓN DE TRADING")
-            logger.info("=" * 80)
-            logger.info(f"[CONFIG] Fecha/Hora: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+            logger.debug("=" * 80)
+            logger.debug("🔄 EJECUTANDO ITERACIÓN DE TRADING")
+            logger.debug("=" * 80)
             
             # Verificar que todos los componentes estén cargados
             if not self.asset_config or not self.strategy_modules or not self.modelo_info or not self.alpaca:
@@ -213,6 +212,17 @@ class LiveTradingBot:
             modelo = self.modelo_info['modelo']
             features = self.modelo_info['features']
             adx_threshold = self.modelo_info['adx_threshold']
+            
+            # VALIDACIÓN TEMPRANA (Early Check): Verificar que el activo es tradeable en Alpaca
+            # ANTES de procesar datos, calcular features, etc.
+            simbolo_alpaca = self.alpaca.obtener_simbolo_alpaca(ticker)
+            if simbolo_alpaca is None:
+                error_msg = f"Activo {ticker} no está disponible o no es tradeable en Alpaca"
+                logger.warning(f"[SKIP] ⚠️ {error_msg}. Omitiendo procesamiento.")
+                resumen_base['exito'] = True  # Marcamos como exitoso pero con decisión SKIPPED
+                resumen_base['decision'] = f'SKIPPED: Activo no tradeable'
+                resumen_base['error'] = error_msg
+                return resumen_base
             
             # Paso 1: Obtener datos recientes
             datos_raw = obtener_datos_alpaca(self.alpaca, ticker, dias=365)
@@ -242,16 +252,13 @@ class LiveTradingBot:
                 resumen_base['error'] = error_msg
                 return resumen_base
             
-            logger.info(f"[PRECIO] Precio actual de {ticker}: ${precio_actual:,.2f}")
-            
             # Paso 4: Obtener la última fila de datos
             ultima_fila = datos_con_features.iloc[-1:].copy()
             fecha_actual = ultima_fila.index[0]
-            logger.info(f"[DATA] Fecha de datos más recientes: {fecha_actual.date()}")
             
             # Paso 5: Aplicar filtros (incluyendo verificación de mercado abierto)
             puede_operar, razon_filtro = aplicar_filtros(fecha_actual, datos_con_features, adx_threshold, ticker=ticker)
-            logger.info(f"[FILTER] Resultado de filtros: {razon_filtro}")
+            logger.debug(f"[FILTER] Resultado de filtros: {razon_filtro}")
             
             if not puede_operar:
                 logger.info(f"[FILTER] 🚫 Trading bloqueado: {razon_filtro}")
@@ -289,7 +296,7 @@ class LiveTradingBot:
                     self.asset_config.TRAILING_STOP_PCT
                 )
             else:
-                logger.info("[POSITION] No hay posición abierta")
+                logger.debug("[POSITION] No hay posición abierta")
             
             # Paso 8: Ejecutar trades según predicción
             info_cuenta = self.alpaca.obtener_informacion_cuenta()
@@ -331,9 +338,9 @@ class LiveTradingBot:
                     logger.info("[TRADE] ℹ️ Señal de VENTA pero no hay posición - No acción")
                     resumen_base['decision'] = 'MANTENER EFECTIVO (sin posición)'
             
-            logger.info("=" * 80)
-            logger.info("✅ EJECUCIÓN DE TRADING EN VIVO COMPLETADA")
-            logger.info("=" * 80)
+            logger.debug("=" * 80)
+            logger.debug("✅ EJECUCIÓN DE TRADING EN VIVO COMPLETADA")
+            logger.debug("=" * 80)
             
             # Preparar resumen
             resumen = {

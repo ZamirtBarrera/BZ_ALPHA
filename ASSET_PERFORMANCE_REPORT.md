@@ -1,26 +1,42 @@
 # BZ Alpha - Asset Performance Report
 
-**Los Resultados: Elite 10 Activos Activos y Activos Purgados**
+**Estado del Portafolio: Transición y Estabilización Técnica**
+
+---
+
+## 🚨 Actualización Crítica (Enero 2026) - Cuarentena de Activos
+
+Se ha detectado una incompatibilidad persistente entre la estrategia de ejecución y las limitaciones de la API de Alpaca (Paper Trading) para ciertos criptoactivos.
+
+**Activos en Cuarentena / Eliminación:**
+1. **SOL-USD (Solana):** Error de sincronización de inventario (`qty must be > 0`). Desincronización entre base de datos local y API.
+2. **BNB-USD (Binance Coin):** Error 422 (`Asset not tradeable`). Restricciones regulatorias en el proveedor de datos de Alpaca.
+3. **ADA-USD (Cardano):** Error de resolución de símbolos (`ADA-USD` vs `ADA/USD`).
+
+**Acción Inmediata:**
+- Estos activos serán retirados del `Fleet` activo en la rama `refactor/asset-replacement`.
+- Se inicia proceso de búsqueda ("Lab Search") para encontrar sustitutos con alta liquidez y compatibilidad API (Ej: UNI, LTC, LINK, MATIC).
 
 ---
 
 ## 📊 Resumen Ejecutivo
 
-BZ Alpha ha evolucionado de un sistema simple de trading de Bitcoin a un sistema institucional multidivisa. Después de una expansión masiva a 20 activos y una purga rigurosa basada en criterios de rendimiento y estabilidad, el sistema se ha consolidado en los **"Elite 10"** activos que cumplen con los estándares de calidad institucional.
+BZ Alpha ha evolucionado de un sistema simple de trading de Bitcoin a un sistema institucional multidivisa. Después de una expansión masiva a 20 activos y una purga rigurosa basada en criterios de rendimiento y estabilidad, el sistema se ha consolidado en los **"Elite 7"** activos que cumplen con los estándares de calidad institucional y son técnicamente compatibles con la API de ejecución.
 
 **Criterios de Selección:**
 - ✅ Profit Factor > 2.0
 - ✅ Rendimiento positivo consistente
 - ✅ Estabilidad de parámetros validada
 - ✅ Sharpe Ratio positivo en Holdout
+- ✅ **NUEVO:** Compatibilidad técnica con API de Alpaca (Paper Trading)
 
 ---
 
-## 🏆 Los "Elite 10" - Activos Activos
+## 🏆 Los "Elite 7" - Activos Estables Actuales
 
-Los siguientes 10 activos han superado la purga rigurosa y forman parte del portafolio activo de BZ Alpha:
+El núcleo estable del sistema que se mantiene en ejecución:
 
-### Criptomonedas (6 activos)
+### Criptomonedas Operativas
 
 #### 1. **BTC-USD** (Bitcoin)
 - **Ticker**: BTC-USD
@@ -30,7 +46,8 @@ Los siguientes 10 activos han superado la purga rigurosa y forman parte del port
   - Profit Factor > 2.0 validado
   - Rendimiento consistente en múltiples períodos
   - Alta liquidez y estabilidad de mercado
-- **Características**: Mayor capitalización de mercado, referencia del ecosistema crypto
+  - ✅ **Ejecución técnica correcta sin errores de API**
+- **Características**: Mayor capitalización de mercado, referencia del ecosistema crypto. Piedra angular del sistema. Funciona correctamente.
 
 #### 2. **ETH-USD** (Ethereum)
 - **Ticker**: ETH-USD
@@ -40,39 +57,10 @@ Los siguientes 10 activos han superado la purga rigurosa y forman parte del port
   - Correlación moderada con BTC (diversificación)
   - Profit Factor > 2.0
   - Volatilidad manejable para el sistema
-- **Características**: Plataforma de smart contracts líder
+  - ✅ **Ejecución estable sin problemas de sincronización**
+- **Características**: Plataforma de smart contracts líder. Alta correlación, ejecución estable.
 
-#### 3. **SOL-USD** (Solana)
-- **Ticker**: SOL-USD
-- **Configuración**: `src/config/assets/sol_usd.py`
-- **Razón de Selección**:
-  - Alto rendimiento en backtesting
-  - Profit Factor > 2.0
-  - Volatilidad adecuada para swing trading
-  - Tendencia alcista sostenida
-- **Características**: Blockchain de alto rendimiento, ecosistema DeFi creciente
-
-#### 4. **BNB-USD** (Binance Coin)
-- **Ticker**: BNB-USD
-- **Configuración**: `src/config/assets/bnb_usd.py`
-- **Razón de Selección**:
-  - Rendimiento positivo consistente
-  - Profit Factor > 2.0
-  - Estabilidad relativa en el ecosistema crypto
-  - Correlación baja con BTC (diversificación)
-- **Características**: Token nativo de Binance, utilidad en ecosistema exchange
-
-#### 5. **AVAX-USD** (Avalanche)
-- **Ticker**: AVAX-USD
-- **Configuración**: `src/config/assets/avax_usd.py`
-- **Razón de Selección**:
-  - Profit Factor > 2.0
-  - Rendimiento alto en validación
-  - Volatilidad manejable
-  - Tendencia alcista validada
-- **Características**: Blockchain de capa 1, competidor de Ethereum
-
-#### 6. **DOGE-USD** (Dogecoin)
+#### 3. **DOGE-USD** (Dogecoin)
 - **Ticker**: DOGE-USD
 - **Configuración**: `src/config/assets/doge_usd.py`
 - **Razón de Selección**:
@@ -80,11 +68,23 @@ Los siguientes 10 activos han superado la purga rigurosa y forman parte del port
   - Alto rendimiento en backtesting
   - Volatilidad adecuada para estrategia swing
   - Correlación moderada con mercado crypto
-- **Características**: Meme coin con alta adopción, volatilidad característica
+  - ✅ **Ejecución técnica correcta**
+- **Características**: Meme coin con alta adopción, volatilidad característica. Volatilidad alta, pero ejecución técnica correcta.
 
-### Acciones (4 activos)
+#### 4. **AVAX-USD** (Avalanche)
+- **Ticker**: AVAX-USD
+- **Configuración**: `src/config/assets/avax_usd.py`
+- **Razón de Selección**:
+  - Profit Factor > 2.0
+  - Rendimiento alto en validación
+  - Volatilidad manejable
+  - Tendencia alcista validada
+  - ⚠️ **(En observación) Ejecución estable hasta el momento**
+- **Características**: Blockchain de capa 1, competidor de Ethereum.
 
-#### 7. **AAPL** (Apple Inc.)
+### Acciones Operativas (Sin problemas de API)
+
+#### 5. **AAPL** (Apple Inc.)
 - **Ticker**: AAPL
 - **Configuración**: `src/config/assets/aapl.py`
 - **Razón de Selección**:
@@ -92,9 +92,10 @@ Los siguientes 10 activos han superado la purga rigurosa y forman parte del port
   - Rendimiento positivo consistente
   - Estabilidad de parámetros validada
   - Alta liquidez y volumen
-- **Características**: Acción blue-chip, líder en tecnología, estabilidad institucional
+  - ✅ **Ejecución impecable en horario de mercado**
+- **Características**: Acción blue-chip, líder en tecnología, estabilidad institucional. Ejecución impecable en horario de mercado.
 
-#### 8. **NVDA** (NVIDIA Corporation)
+#### 6. **NVDA** (NVIDIA Corporation)
 - **Ticker**: NVDA
 - **Configuración**: `src/config/assets/nvda.py`
 - **Razón de Selección**:
@@ -102,9 +103,10 @@ Los siguientes 10 activos han superado la purga rigurosa y forman parte del port
   - Alto rendimiento en validación
   - Tendencia alcista sostenida (AI/ML)
   - Volatilidad manejable
-- **Características**: Líder en chips de IA, crecimiento exponencial
+  - ✅ **Ejecución estable sin errores**
+- **Características**: Líder en chips de IA, crecimiento exponencial. Líder de volatilidad positiva en acciones.
 
-#### 9. **TSLA** (Tesla Inc.)
+#### 7. **TSLA** (Tesla Inc.)
 - **Ticker**: TSLA
 - **Configuración**: `src/config/assets/tsla.py`
 - **Razón de Selección**:
@@ -112,9 +114,10 @@ Los siguientes 10 activos han superado la purga rigurosa y forman parte del port
   - Rendimiento positivo
   - Volatilidad adecuada para swing trading
   - Correlación baja con mercado tradicional
-- **Características**: Vehículos eléctricos, energía renovable, alta volatilidad característica
+  - ✅ **Ejecución estable sin errores**
+- **Características**: Vehículos eléctricos, energía renovable, alta volatilidad característica. Excelente para Swing Trading.
 
-#### 10. **MSTR** (MicroStrategy Incorporated)
+#### 8. **MSTR** (MicroStrategy Incorporated)
 - **Ticker**: MSTR
 - **Configuración**: `src/config/assets/mstr.py`
 - **Razón de Selección**:
@@ -122,7 +125,48 @@ Los siguientes 10 activos han superado la purga rigurosa y forman parte del port
   - Alto rendimiento validado
   - Correlación alta con BTC (proxy de Bitcoin)
   - Estabilidad relativa
-- **Características**: Proxy institucional de Bitcoin, alta exposición a BTC
+  - ✅ **Funciona sin errores de API crypto**
+- **Características**: Proxy institucional de Bitcoin, alta exposición a BTC. Funciona sin errores de API crypto.
+
+---
+
+## 🚫 Activos en Cuarentena - Problemas Técnicos de API
+
+Los siguientes activos fueron removidos del portafolio activo debido a incompatibilidades técnicas con la API de Alpaca (Paper Trading):
+
+### Criptomonedas en Cuarentena (3 activos)
+
+#### 1. **SOL-USD** (Solana)
+- **Ticker**: SOL-USD
+- **Configuración**: `src/config/assets/sol_usd.py`
+- **Razón de Cuarentena**:
+  - ⚠️ Error de sincronización de inventario (`qty must be > 0`)
+  - ⚠️ Desincronización entre base de datos local y API
+  - ❌ Incompatibilidad persistente con estrategia de ejecución
+- **Estado Anterior**: Formaba parte de los "Elite 10" con Profit Factor > 2.0
+- **Acción**: Retirado del Fleet activo. Búsqueda de sustituto en proceso.
+
+#### 2. **BNB-USD** (Binance Coin)
+- **Ticker**: BNB-USD
+- **Configuración**: `src/config/assets/bnb_usd.py`
+- **Razón de Cuarentena**:
+  - ⚠️ Error 422 (`Asset not tradeable`)
+  - ⚠️ Restricciones regulatorias en el proveedor de datos de Alpaca
+  - ❌ No disponible para trading en Paper Trading
+- **Estado Anterior**: Formaba parte de los "Elite 10" con Profit Factor > 2.0
+- **Acción**: Retirado del Fleet activo. Búsqueda de sustituto en proceso.
+
+#### 3. **ADA-USD** (Cardano)
+- **Ticker**: ADA-USD
+- **Configuración**: `src/config/assets/ada_usd.py`
+- **Razón de Cuarentena**:
+  - ⚠️ Error de resolución de símbolos (`ADA-USD` vs `ADA/USD`)
+  - ⚠️ Inconsistencia en formato de símbolo entre sistema y API
+  - ❌ No se puede resolver correctamente el símbolo
+- **Estado Anterior**: Fue purgado anteriormente, pero ahora también tiene problemas técnicos
+- **Acción**: Retirado del Fleet activo. Búsqueda de sustituto en proceso.
+
+**Nota**: Estos activos pueden tener excelente rendimiento en backtesting, pero las limitaciones técnicas de la API impiden su ejecución en producción. Se está trabajando en encontrar sustitutos con alta liquidez y compatibilidad API (ej: UNI, LTC, LINK, MATIC).
 
 ---
 
@@ -212,7 +256,8 @@ Los siguientes 10 activos fueron eliminados del portafolio después de la purga 
   - ❌ Profit Factor < 2.0
   - ❌ Rendimiento bajo
   - ❌ Inestabilidad en validación
-- **Observaciones**: Desarrollo lento, volatilidad sin compensación en rendimiento
+  - ⚠️ **ACTUALIZACIÓN**: También tiene problemas técnicos de API (ver sección Cuarentena)
+- **Observaciones**: Desarrollo lento, volatilidad sin compensación en rendimiento. Además, problemas de resolución de símbolos con API.
 
 ---
 
@@ -261,22 +306,24 @@ Un activo fue eliminado si cumplía **cualquiera** de estos criterios:
 
 ### Por Tipo de Activo
 
-- **Criptomonedas**: 6 activos (60%)
-  - BTC-USD, ETH-USD, SOL-USD, BNB-USD, AVAX-USD, DOGE-USD
+- **Criptomonedas**: 4 activos (50%)
+  - BTC-USD, ETH-USD, DOGE-USD, AVAX-USD (en observación)
 
-- **Acciones**: 4 activos (40%)
+- **Acciones**: 4 activos (50%)
   - AAPL, NVDA, TSLA, MSTR
+
+**Nota**: Total de activos operativos reducido de 10 a 7-8 debido a cuarentena técnica.
 
 ### Por Sector
 
 - **Tecnología**: 4 activos (AAPL, NVDA, TSLA, MSTR)
-- **Blockchain/Crypto**: 6 activos (todas las criptomonedas)
+- **Blockchain/Crypto**: 4 activos (BTC-USD, ETH-USD, DOGE-USD, AVAX-USD)
 - **Energía/Transporte**: 1 activo (TSLA)
 - **Servicios Financieros**: 1 activo (MSTR como proxy BTC)
 
 ### Diversificación
 
-El portafolio "Elite 10" ofrece:
+El portafolio "Elite 7" ofrece:
 
 - ✅ **Diversificación Geográfica**: Activos globales
 - ✅ **Diversificación de Clase de Activo**: Crypto + Acciones
@@ -320,17 +367,20 @@ Un nuevo activo puede ser agregado si:
 
 ### Lecciones Aprendidas
 
-1. **Calidad sobre Cantidad**: 10 activos bien validados > 20 activos con rendimiento marginal
+1. **Calidad sobre Cantidad**: 7 activos bien validados y técnicamente estables > 20 activos con rendimiento marginal
 2. **Validación Rigurosa**: El proceso de purga identificó activos que parecían prometedores pero fallaron en validación
-3. **Diversificación Efectiva**: Mix de crypto y acciones ofrece mejor diversificación que solo un tipo
-4. **Estabilidad Importa**: Profit Factor > 2.0 es un criterio sólido para selección
+3. **Compatibilidad Técnica es Crítica**: Un activo puede tener excelente backtesting pero ser inutilizable en producción si no es compatible con la API
+4. **Diversificación Efectiva**: Mix de crypto y acciones ofrece mejor diversificación que solo un tipo
+5. **Estabilidad Importa**: Profit Factor > 2.0 es un criterio sólido, pero la compatibilidad técnica es igualmente importante
 
 ### Próximos Pasos
 
-- ✅ Monitoreo continuo de los "Elite 10"
+- ✅ Monitoreo continuo de los "Elite 7"
 - ✅ Re-entrenamiento periódico con datos actualizados
-- ✅ Evaluación de nuevos activos candidatos
+- 🔄 **Búsqueda activa de sustitutos** para activos en cuarentena (Lab Search)
+- ✅ Evaluación de nuevos activos candidatos con foco en compatibilidad API
 - ✅ Optimización de asignación de capital entre activos
+- ✅ Resolución de problemas de sincronización de inventario para evitar futuras cuarentenas
 
 ---
 
@@ -343,9 +393,9 @@ Un nuevo activo puede ser agregado si:
 
 ---
 
-**Reporte de Rendimiento de Activos v1.0**  
-*Última actualización: 2025-01-XX*  
-*Portafolio: Elite 10 Activos Activos*
+**Reporte de Rendimiento de Activos v2.0**  
+*Última actualización: Enero 2026*  
+*Portafolio: Elite 7 Activos Estables (Transición Técnica)*
 
 
 

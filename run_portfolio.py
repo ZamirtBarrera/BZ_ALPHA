@@ -178,14 +178,16 @@ def categorizar_resultado(resultado: Dict[str, Any]) -> str:
         resultado: Diccionario con el resultado de la ejecución
     
     Returns:
-        Categoría: 'COMPRA', 'VENTA', 'MANTENER', 'BLOQUEADO', 'ERROR'
+        Categoría: 'COMPRA', 'VENTA', 'MANTENER', 'BLOQUEADO', 'SKIPPED', 'ERROR'
     """
     if not resultado.get('exito', False):
         return 'ERROR'
     
     decision = resultado.get('decision', '').upper()
     
-    if 'COMPRA' in decision:
+    if 'SKIPPED' in decision:
+        return 'SKIPPED'
+    elif 'COMPRA' in decision:
         return 'COMPRA'
     elif 'VENTA' in decision:
         return 'VENTA'
@@ -224,6 +226,7 @@ def ejecutar_ciclo_portfolio(strategy: str = DEFAULT_STRATEGY, paper: bool = Tru
             'VENTA': [],
             'MANTENER': [],
             'BLOQUEADO': [],
+            'SKIPPED': [],
             'ERROR': [{'asset_name': 'ERROR', 'error': 'No se encontró directorio de activos'}]
         }
     
@@ -237,6 +240,7 @@ def ejecutar_ciclo_portfolio(strategy: str = DEFAULT_STRATEGY, paper: bool = Tru
             'VENTA': [],
             'MANTENER': [],
             'BLOQUEADO': [],
+            'SKIPPED': [],
             'ERROR': []
         }
     
@@ -251,6 +255,7 @@ def ejecutar_ciclo_portfolio(strategy: str = DEFAULT_STRATEGY, paper: bool = Tru
         'VENTA': [],
         'MANTENER': [],
         'BLOQUEADO': [],
+        'SKIPPED': [],
         'ERROR': []
     }
     
@@ -313,6 +318,11 @@ def generar_mensaje_consolidado(resultados: Dict[str, List[Dict[str, Any]]]) -> 
         bloqueados = [r['ticker'] for r in resultados['BLOQUEADO']]
         mensaje += f"🚫 *BLOQUEADOS:* {', '.join(bloqueados)}\n"
     
+    # SKIPPED (Activos no tradeables)
+    if resultados.get('SKIPPED'):
+        skipped = [r['ticker'] for r in resultados['SKIPPED']]
+        mensaje += f"⏭️ *OMITIDOS:* {', '.join(skipped)}\n"
+    
     # ERRORES
     if resultados['ERROR']:
         errores = [f"{r['ticker']}" for r in resultados['ERROR']]
@@ -324,6 +334,7 @@ def generar_mensaje_consolidado(resultados: Dict[str, List[Dict[str, Any]]]) -> 
     mensaje += f"🔴 Ventas: {len(resultados['VENTA'])}\n"
     mensaje += f"⚪ Mantener: {len(resultados['MANTENER'])}\n"
     mensaje += f"🚫 Bloqueados: {len(resultados['BLOQUEADO'])}\n"
+    mensaje += f"⏭️ Omitidos: {len(resultados.get('SKIPPED', []))}\n"
     mensaje += f"❌ Errores: {len(resultados['ERROR'])}\n"
     
     return mensaje
@@ -378,6 +389,7 @@ def ejecutar_modo_bucle(strategy: str = DEFAULT_STRATEGY, paper: bool = True,
             logger.info(f"🔴 Ventas: {len(resultados['VENTA'])}")
             logger.info(f"⚪ Mantener: {len(resultados['MANTENER'])}")
             logger.info(f"🚫 Bloqueados: {len(resultados['BLOQUEADO'])}")
+            logger.info(f"⏭️ Omitidos: {len(resultados.get('SKIPPED', []))}")
             logger.info(f"❌ Errores: {len(resultados['ERROR'])}")
             logger.info("=" * 80)
             
@@ -563,6 +575,7 @@ Ejemplos de uso:
             print(f"🔴 Ventas: {len(resultados['VENTA'])}")
             print(f"⚪ Mantener: {len(resultados['MANTENER'])}")
             print(f"🚫 Bloqueados: {len(resultados['BLOQUEADO'])}")
+            print(f"⏭️ Omitidos: {len(resultados.get('SKIPPED', []))}")
             print(f"❌ Errores: {len(resultados['ERROR'])}")
             print("=" * 80)
             
