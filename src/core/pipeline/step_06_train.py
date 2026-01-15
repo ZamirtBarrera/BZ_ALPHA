@@ -129,6 +129,7 @@ def ejecutar_paso_6(
     # Agregar umbral optimizado si es XGBoost
     if asset_config.MODELO_A_USAR == 'XGBoost':
         metadata['umbral_long_optimizado'] = float(umbral_long)
+        metadata['best_threshold'] = float(umbral_long)  # Clave adicional para compatibilidad con bot en vivo
         metadata['use_asymmetric_loss'] = True
         logger.info(f"[METADATA] Umbral optimizado para clase Long: {umbral_long:.3f}")
 

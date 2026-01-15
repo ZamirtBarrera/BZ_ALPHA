@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import List, Tuple, Optional
 from datetime import datetime
 import logging
+import joblib
+import pandas as pd
 
 
 # ============================================================================
@@ -207,6 +209,66 @@ def clean_previous_files(asset_name: str) -> None:
             logger.info(f"[FLEET]    • {file_path}")
 
 
+def extraer_metricas_post_entrenamiento(asset_name: str) -> Tuple[Optional[float], Optional[float]]:
+    """
+    Extrae el umbral optimizado y el profit factor después del entrenamiento.
+    
+    Args:
+        asset_name: Nombre del activo (ej: 'btc_usd')
+    
+    Returns:
+        Tupla (umbral_optimizado, profit_factor):
+        - umbral_optimizado: Umbral optimizado del modelo o None si no se encuentra
+        - profit_factor: Profit Factor calculado del CSV o None si no se encuentra
+    """
+    umbral_optimizado = None
+    profit_factor = None
+    
+    # 1. Intentar cargar el modelo y extraer el umbral optimizado
+    ruta_modelo = f'models/bz_alpha_model_{asset_name}.joblib'
+    if os.path.exists(ruta_modelo):
+        try:
+            modelo_cargado = joblib.load(ruta_modelo)
+            if isinstance(modelo_cargado, dict) and 'metadata' in modelo_cargado:
+                metadata = modelo_cargado['metadata']
+                # Buscar umbral en diferentes claves posibles
+                umbral_optimizado = metadata.get('best_threshold') or metadata.get('umbral_long_optimizado')
+                if umbral_optimizado is not None:
+                    umbral_optimizado = float(umbral_optimizado)
+        except Exception as e:
+            logger.debug(f"[FLEET] Error cargando modelo para extraer umbral: {str(e)}")
+    
+    # 2. Intentar leer el CSV del reporte y calcular profit factor
+    asset_config = load_asset_config(asset_name)
+    if asset_config and hasattr(asset_config, 'TICKER'):
+        ticker = asset_config.TICKER
+        ticker_sanitizado = ticker.replace('/', '-').replace(' ', '_')
+        csv_path = f'reports/trade_log_{ticker_sanitizado}.csv'
+    else:
+        # Fallback: usar asset_name convertido
+        ticker_approx = asset_name.upper().replace('_', '-')
+        csv_path = f'reports/trade_log_{ticker_approx}.csv'
+    
+    if os.path.exists(csv_path):
+        try:
+            trades_df = pd.read_csv(csv_path)
+            if len(trades_df) > 0 and 'return_pct' in trades_df.columns:
+                winning_trades = trades_df[trades_df['return_pct'] > 0]
+                losing_trades = trades_df[trades_df['return_pct'] <= 0]
+                
+                total_gains = winning_trades['return_pct'].sum() if len(winning_trades) > 0 else 0
+                total_losses = abs(losing_trades['return_pct'].sum()) if len(losing_trades) > 0 else 0
+                
+                if total_losses > 0:
+                    profit_factor = total_gains / total_losses
+                elif total_gains > 0:
+                    profit_factor = float('inf')
+        except Exception as e:
+            logger.debug(f"[FLEET] Error leyendo CSV para calcular profit factor: {str(e)}")
+    
+    return umbral_optimizado, profit_factor
+
+
 def execute_training(asset_name: str, strategy: str = DEFAULT_STRATEGY) -> Tuple[bool, Optional[str]]:
     """
     Ejecuta el entrenamiento para un activo específico.
@@ -250,6 +312,18 @@ def execute_training(asset_name: str, strategy: str = DEFAULT_STRATEGY) -> Tuple
         # Verificar resultado
         if result.returncode == 0:
             logger.info(f"[FLEET] ✅ Entrenamiento completado exitosamente: {asset_name}")
+            
+            # Extraer métricas post-entrenamiento (umbral optimizado y profit factor)
+            umbral_optimizado, profit_factor = extraer_metricas_post_entrenamiento(asset_name)
+            
+            # Mostrar información en consola
+            if umbral_optimizado is not None:
+                pf_str = f"{profit_factor:.2f}" if profit_factor is not None and profit_factor != float('inf') else "N/A"
+                print(f"[FLEET] Activo: {asset_name} | Nuevo Umbral Optimizado: {umbral_optimizado:.3f} | Profit Factor Val: {pf_str}")
+                logger.info(f"[FLEET] Activo: {asset_name} | Nuevo Umbral Optimizado: {umbral_optimizado:.3f} | Profit Factor Val: {pf_str}")
+            else:
+                logger.warning(f"[FLEET] ⚠️ No se pudo extraer umbral optimizado para {asset_name}")
+            
             return True, None
         else:
             error_msg = f"Exit code: {result.returncode}"
