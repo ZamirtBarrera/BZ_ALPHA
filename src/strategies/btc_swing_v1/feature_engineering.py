@@ -38,16 +38,28 @@ from src.core.logger_config import get_logger
 logger = get_logger()
 
 
-def crear_caracteristicas(datos: pd.DataFrame, target_column: str = 'Target') -> Optional[pd.DataFrame]:
+def crear_caracteristicas(
+    datos: pd.DataFrame, 
+    target_column: str = 'Target'
+) -> Optional[pd.DataFrame]:
     """
     Crea características técnicas usando pandas-ta.
     
+    Calcula 13 características técnicas incluyendo medias móviles, indicadores
+    de momentum, volatilidad y volumen. El modelo utiliza 10 de estas características
+    para las predicciones.
+    
     Args:
-        datos: DataFrame con datos OHLCV
-        target_column: Nombre de la columna objetivo (default: 'Target')
+        datos: DataFrame con datos OHLCV (debe contener columnas: Open, High, Low, 
+               Close, Volume)
+        target_column: Nombre de la columna objetivo a crear (default: 'Target')
     
     Returns:
-        DataFrame con características técnicas añadidas
+        DataFrame con características técnicas añadidas y sin valores nulos.
+        Retorna None si ocurre un error durante el procesamiento.
+        
+    Raises:
+        Exception: Si ocurre un error al calcular las características técnicas.
     """
     try:
         logger.info("[FEATURES] Creando características técnicas...")
@@ -142,7 +154,9 @@ def crear_caracteristicas(datos: pd.DataFrame, target_column: str = 'Target') ->
         # Distancia porcentual del precio actual vs SMA 200
         # Valores positivos: precio sobre la tendencia (mercado alcista)
         # Valores negativos: precio bajo la tendencia (mercado bajista)
-        df['Dist_SMA200'] = ((df['Close'] - df['SMA_200']) / df['SMA_200']) * 100
+        df['Dist_SMA200'] = (
+            (df['Close'] - df['SMA_200']) / df['SMA_200']
+        ) * 100
         
         # Eliminar SMA_200 raw (solo necesitamos la distancia porcentual)
         df.drop(columns=['SMA_200'], inplace=True)
@@ -167,7 +181,13 @@ def crear_caracteristicas(datos: pd.DataFrame, target_column: str = 'Target') ->
         # > 80: Sobrecompra (posible reversión bajista)
         # < 20: Sobreventa (posible reversión alcista)
         # 14 períodos: Estándar para identificar flujos de dinero
-        df['MFI_14'] = ta.mfi(df['High'], df['Low'], df['Close'], df['Volume'], length=14)
+        df['MFI_14'] = ta.mfi(
+            df['High'], 
+            df['Low'], 
+            df['Close'], 
+            df['Volume'], 
+            length=14
+        )
         
         # Manejar NaN iniciales en indicadores de volumen
         # OBV: Rellenar NaN iniciales con 0 (primer valor es 0 por definición)

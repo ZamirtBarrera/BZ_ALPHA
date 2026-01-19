@@ -10,7 +10,7 @@ import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 from sklearn.metrics import accuracy_score, classification_report, precision_score
-from typing import Optional, Dict, List, Union, Tuple
+from typing import Optional, Dict, List, Union, Tuple, Any
 import xgboost as xgb
 from src.core.logger_config import get_logger
 
@@ -93,10 +93,17 @@ def asymmetric_focal_loss(y_pred: np.ndarray, dtrain: xgb.DMatrix) -> Tuple[np.n
     return grad.flatten(), hess.flatten()
 
 
-def optimizar_umbral_precision(modelo: xgb.XGBClassifier, X_val: pd.DataFrame, y_val: pd.Series, 
-                               clase_target: int = 1) -> float:
+def optimizar_umbral_precision(
+    modelo: xgb.XGBClassifier, 
+    X_val: pd.DataFrame, 
+    y_val: pd.Series, 
+    clase_target: int = 1
+) -> float:
     """
-    Optimiza el umbral de decisión para maximizar la Precision de la clase objetivo (Long=1).
+    Optimiza el umbral de decisión para maximizar la Precision de la clase objetivo.
+    
+    Busca el mejor umbral en el rango [0.3, 0.9] con paso de 0.01 para maximizar
+    la precisión de la clase objetivo (por defecto Long=1).
     
     Args:
         modelo: Modelo XGBoost entrenado
@@ -105,7 +112,7 @@ def optimizar_umbral_precision(modelo: xgb.XGBClassifier, X_val: pd.DataFrame, y
         clase_target: Clase para la cual optimizar el umbral (default: 1 = Long)
     
     Returns:
-        Mejor umbral encontrado (0.0 a 1.0)
+        Mejor umbral encontrado (0.0 a 1.0). Si hay error, retorna 0.5 por defecto.
     """
     try:
         # Obtener probabilidades predichas
@@ -145,33 +152,45 @@ def optimizar_umbral_precision(modelo: xgb.XGBClassifier, X_val: pd.DataFrame, y
         return 0.5
 
 
-def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_fin_train: str,
-                           params_optimizados: Optional[Dict] = None,
-                           features: Optional[List[str]] = None,
-                           target: str = 'Target',
-                           custom_params: Optional[Dict] = None,
-                           use_asymmetric_loss: bool = True,
-                           fecha_inicio_val: Optional[str] = None,
-                           fecha_fin_val: Optional[str] = None) -> Tuple[Optional[xgb.XGBClassifier], Optional[float]]:
+def entrenar_modelo_xgboost(
+    datos: pd.DataFrame, 
+    fecha_inicio_train: str, 
+    fecha_fin_train: str,
+    params_optimizados: Optional[Dict[str, Any]] = None,
+    features: Optional[List[str]] = None,
+    target: str = 'Target',
+    custom_params: Optional[Dict[str, Any]] = None,
+    use_asymmetric_loss: bool = True,
+    fecha_inicio_val: Optional[str] = None,
+    fecha_fin_val: Optional[str] = None
+) -> Tuple[Optional[xgb.XGBClassifier], Optional[float]]:
     """
     Entrena un XGBClassifier usando las features especificadas.
     
+    Soporta entrenamiento con hiperparámetros optimizados, personalizados o por defecto.
+    Puede usar una función objetivo asimétrica personalizada para penalizar falsos positivos.
+    Opcionalmente optimiza el umbral de decisión usando un conjunto de validación.
+    
     Args:
         datos: DataFrame con características y target
-        fecha_inicio_train: Fecha de inicio del período de entrenamiento
-        fecha_fin_train: Fecha de fin del período de entrenamiento
-        params_optimizados: Diccionario con hiperparámetros optimizados (opcional)
-        features: Lista de características a usar (requerido)
+        fecha_inicio_train: Fecha de inicio del período de entrenamiento (formato string)
+        fecha_fin_train: Fecha de fin del período de entrenamiento (formato string)
+        params_optimizados: Diccionario con hiperparámetros optimizados por Optuna (opcional)
+        features: Lista de características a usar. Requerido.
         target: Nombre de la columna objetivo (default: 'Target')
-        custom_params: Diccionario con hiperparámetros manuales (opcional). Si existe, omite Optuna.
-        use_asymmetric_loss: Si True, usa función objetivo asimétrica personalizada (default: True)
-        fecha_inicio_val: Fecha de inicio del conjunto de validación para optimizar umbral (opcional)
-        fecha_fin_val: Fecha de fin del conjunto de validación para optimizar umbral (opcional)
+        custom_params: Diccionario con hiperparámetros manuales (opcional). 
+                      Si existe, tiene prioridad sobre params_optimizados.
+        use_asymmetric_loss: Si True, usa función objetivo asimétrica personalizada 
+                            que penaliza falsos positivos (default: True)
+        fecha_inicio_val: Fecha de inicio del conjunto de validación para optimizar 
+                         umbral (opcional)
+        fecha_fin_val: Fecha de fin del conjunto de validación para optimizar 
+                     umbral (opcional)
     
     Returns:
         Tuple (modelo, umbral_optimizado):
-        - modelo: Modelo entrenado o None si hay error
-        - umbral_optimizado: Umbral optimizado para clase Long (1) o None
+        - modelo: Modelo XGBClassifier entrenado o None si hay error
+        - umbral_optimizado: Umbral optimizado para clase Long (1) o 0.5 por defecto
     """
     if features is None:
         logger.error("[ERROR] Se requiere especificar las features para entrenar el modelo")
@@ -492,7 +511,11 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
                     recall = report[clase]['recall']
                     f1 = report[clase]['f1-score']
                     support = report[clase]['support']
-                    logger.info(f"        - {clase}: Precision={precision:.3f}, Recall={recall:.3f}, F1={f1:.3f}, Support={int(support)}")
+                    logger.info(
+                        f"        - {clase}: Precision={precision:.3f}, "
+                        f"Recall={recall:.3f}, F1={f1:.3f}, "
+                        f"Support={int(support)}"
+                    )
         except Exception as e:
             logger.warning(f"[WARNING] No se pudo generar reporte detallado: {str(e)}")
         
@@ -525,16 +548,24 @@ def entrenar_modelo_xgboost(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         return None
 
 
-def analizar_importancia_features(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], features: List[str]) -> pd.DataFrame:
+def analizar_importancia_features(
+    modelo: Union[RandomForestClassifier, xgb.XGBClassifier], 
+    features: List[str]
+) -> pd.DataFrame:
     """
     Analiza la importancia de cada característica en el modelo entrenado.
     
+    Extrae las importancias de las features del modelo y las ordena de mayor
+    a menor importancia.
+    
     Args:
-        modelo: Modelo RandomForest entrenado
-        features: Lista con nombres de las características
+        modelo: Modelo entrenado (RandomForestClassifier o XGBClassifier)
+        features: Lista con nombres de las características (debe coincidir con
+                 el orden usado en el entrenamiento)
     
     Returns:
-        DataFrame con características ordenadas por importancia
+        DataFrame con columnas 'Característica' e 'Importancia', ordenado por
+        importancia descendente. Retorna DataFrame vacío si hay error.
     """
     try:
         # Obtener importancias del modelo
@@ -557,20 +588,29 @@ def analizar_importancia_features(modelo: Union[RandomForestClassifier, xgb.XGBC
         return pd.DataFrame()
 
 
-def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict,
-                              features: Optional[List[str]] = None,
-                              target: str = 'Target') -> Dict:
+def optimizar_hiperparametros(
+    datos: pd.DataFrame, 
+    param_grid: Dict[str, List[Any]],
+    features: Optional[List[str]] = None,
+    target: str = 'Target'
+) -> Dict[str, Any]:
     """
     Optimiza los hiperparámetros del RandomForestClassifier usando GridSearchCV.
     
+    Utiliza validación cruzada temporal (TimeSeriesSplit) para respetar el orden
+    cronológico de los datos y evitar data leakage.
+    
     Args:
         datos: DataFrame con características y target (subconjunto para optimización)
-        param_grid: Diccionario con la grilla de parámetros a probar
-        features: Lista de características a usar (requerido)
+        param_grid: Diccionario con la grilla de parámetros a probar.
+                   Ejemplo: {'n_estimators': [100, 200], 'max_depth': [5, 8]}
+        features: Lista de características a usar. Si es None, retorna parámetros
+                 por defecto.
         target: Nombre de la columna objetivo (default: 'Target')
     
     Returns:
-        Diccionario con los mejores hiperparámetros encontrados
+        Diccionario con los mejores hiperparámetros encontrados por GridSearchCV.
+        Si hay error, retorna parámetros por defecto.
     """
     if features is None:
         logger.error("[ERROR] Se requiere especificar las features para optimizar")
@@ -661,7 +701,11 @@ def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict,
         results_df = pd.DataFrame(grid_search.cv_results_)
         top5 = results_df.nsmallest(5, 'rank_test_score')[['params', 'mean_test_score', 'std_test_score']]
         for idx, row in top5.iterrows():
-            logger.info(f"        {row['rank_test_score']}. Score: {row['mean_test_score']:.4f} (+/- {row['std_test_score']:.4f})")
+            logger.info(
+                f"        {row['rank_test_score']}. Score: "
+                f"{row['mean_test_score']:.4f} "
+                f"(+/- {row['std_test_score']:.4f})"
+            )
             logger.info(f"           Params: {row['params']}")
         
         return best_params
@@ -679,23 +723,30 @@ def optimizar_hiperparametros(datos: pd.DataFrame, param_grid: Dict,
         }
 
 
-def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_fin_train: str, 
-                           params_optimizados: Optional[Dict] = None,
-                           features: Optional[List[str]] = None,
-                           target: str = 'Target') -> Optional[RandomForestClassifier]:
+def entrenar_modelo_ventana(
+    datos: pd.DataFrame, 
+    fecha_inicio_train: str, 
+    fecha_fin_train: str, 
+    params_optimizados: Optional[Dict[str, Any]] = None,
+    features: Optional[List[str]] = None,
+    target: str = 'Target'
+) -> Optional[RandomForestClassifier]:
     """
     Entrena un RandomForestClassifier usando las features especificadas.
     
+    Utiliza pesos de clases personalizados para favorecer Long y Short sobre Neutral.
+    Soporta hiperparámetros optimizados o valores por defecto.
+    
     Args:
         datos: DataFrame con características y target
-        fecha_inicio_train: Fecha de inicio del período de entrenamiento
-        fecha_fin_train: Fecha de fin del período de entrenamiento
+        fecha_inicio_train: Fecha de inicio del período de entrenamiento (formato string)
+        fecha_fin_train: Fecha de fin del período de entrenamiento (formato string)
         params_optimizados: Diccionario con hiperparámetros optimizados (opcional)
-        features: Lista de características a usar (requerido)
+        features: Lista de características a usar. Requerido.
         target: Nombre de la columna objetivo (default: 'Target')
     
     Returns:
-        Modelo entrenado o None si hay error
+        Modelo RandomForestClassifier entrenado o None si hay error o datos insuficientes.
     """
     if features is None:
         logger.error("[ERROR] Se requiere especificar las features para entrenar el modelo")
@@ -765,7 +816,8 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
             modelo = RandomForestClassifier(
                 n_estimators=params_optimizados.get('n_estimators', 200),  # Configuración Agresiva V2: Aumentado a 200
                 max_depth=params_optimizados.get('max_depth', 8),
-                min_samples_leaf=params_optimizados.get('min_samples_leaf', 2),  # Configuración Agresiva V2: Reducido a 2
+                # Configuración Agresiva V2: Reducido a 2
+                min_samples_leaf=params_optimizados.get('min_samples_leaf', 2),
                 max_features=params_optimizados.get('max_features', 'sqrt'),
                 random_state=42,
                 n_jobs=-1,
@@ -790,7 +842,8 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
                 min_samples_leaf=2,  # Configuración Agresiva V2: Reducido para permitir ajustes más finos
                 random_state=42,
                 n_jobs=-1,
-                class_weight=class_weights_dict  # Configuración Agresiva V2: Pesos personalizados para favorecer Long/Short
+                # Configuración Agresiva V2: Pesos personalizados para favorecer Long/Short
+                class_weight=class_weights_dict
             )
         
         logger.info("[MODEL] 🚀 Iniciando entrenamiento del modelo...")
@@ -815,7 +868,11 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
                     recall = report[clase]['recall']
                     f1 = report[clase]['f1-score']
                     support = report[clase]['support']
-                    logger.info(f"        - {clase}: Precision={precision:.3f}, Recall={recall:.3f}, F1={f1:.3f}, Support={int(support)}")
+                    logger.info(
+                        f"        - {clase}: Precision={precision:.3f}, "
+                        f"Recall={recall:.3f}, F1={f1:.3f}, "
+                        f"Support={int(support)}"
+                    )
         except Exception as e:
             logger.warning(f"[WARNING] No se pudo generar reporte detallado: {str(e)}")
         
@@ -834,24 +891,33 @@ def entrenar_modelo_ventana(datos: pd.DataFrame, fecha_inicio_train: str, fecha_
         return None
 
 
-def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], datos: pd.DataFrame, 
-                    fecha_inicio_test: str, fecha_fin_test: str,
-                    features: Optional[List[str]] = None,
-                    umbral_long: float = 0.5) -> Optional[pd.Series]:
+def predecir_ventana(
+    modelo: Union[RandomForestClassifier, xgb.XGBClassifier], 
+    datos: pd.DataFrame, 
+    fecha_inicio_test: str, 
+    fecha_fin_test: str,
+    features: Optional[List[str]] = None,
+    umbral_long: float = 0.5
+) -> Optional[pd.Series]:
     """
     Realiza predicciones para un período específico usando umbral optimizado.
     
+    Para modelos XGBoost, puede usar un umbral optimizado para la clase Long.
+    Si la probabilidad de Long >= umbral_long, predice Long. En caso contrario,
+    elige entre Neutral y Short según la mayor probabilidad.
+    
     Args:
-        modelo: Modelo entrenado
+        modelo: Modelo entrenado (RandomForestClassifier o XGBClassifier)
         datos: DataFrame con características
-        fecha_inicio_test: Fecha de inicio del período de prueba
-        fecha_fin_test: Fecha de fin del período de prueba
-        features: Lista de características a usar (requerido)
-        umbral_long: Umbral para decidir clase Long (1). Si proba[Long] >= umbral_long, predice Long.
-                     Default: 0.5
+        fecha_inicio_test: Fecha de inicio del período de prueba (formato string)
+        fecha_fin_test: Fecha de fin del período de prueba (formato string)
+        features: Lista de características a usar. Requerido.
+        umbral_long: Umbral para decidir clase Long (1). Si proba[Long] >= umbral_long,
+                    predice Long. Default: 0.5
     
     Returns:
-        Serie con predicciones (0=Neutral, 1=Long, 2=Short) o None si hay error
+        Serie con predicciones (0=Neutral, 1=Long, 2=Short) indexada por fecha,
+        o None si hay error o no hay datos para el período.
     """
     if features is None:
         logger.error("[ERROR] Se requiere especificar las features para predecir")
@@ -917,27 +983,35 @@ def predecir_ventana(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], d
         return None
 
 
-def guardar_modelo(modelo: Union[RandomForestClassifier, xgb.XGBClassifier], 
-                   ruta_archivo: str, 
-                   metadata: Optional[Dict] = None,
-                   features: Optional[List[str]] = None,
-                   target: str = 'Target') -> None:
+def guardar_modelo(
+    modelo: Union[RandomForestClassifier, xgb.XGBClassifier], 
+    ruta_archivo: str, 
+    metadata: Optional[Dict[str, Any]] = None,
+    features: Optional[List[str]] = None,
+    target: str = 'Target'
+) -> None:
     """
     Guarda un modelo entrenado en el disco usando joblib.
     
     Siempre guarda en el directorio models/. Si la ruta no incluye 'models/',
-    se ajustará automáticamente para guardar en models/.
+    se ajustará automáticamente para guardar en models/. El modelo se guarda
+    comprimido junto con metadata, features y target.
     
     Args:
-        modelo: Modelo entrenado (RandomForest o XGBoost)
-        ruta_archivo: Ruta donde guardar el modelo. Si no incluye 'models/', se ajustará automáticamente.
-                     (ej: 'models/bz_alpha_model.joblib' o 'bz_alpha_model.joblib')
-        metadata: Diccionario opcional con información adicional (fecha, métricas, parámetros)
+        modelo: Modelo entrenado (RandomForestClassifier o XGBClassifier)
+        ruta_archivo: Ruta donde guardar el modelo. Si no incluye 'models/', 
+                     se ajustará automáticamente.
+                     Ejemplo: 'models/bz_alpha_model.joblib' o 'bz_alpha_model.joblib'
+        metadata: Diccionario opcional con información adicional (fecha, métricas, 
+                 parámetros, etc.)
         features: Lista de características usadas en el modelo
         target: Nombre de la columna objetivo
     
     Returns:
         None
+    
+    Raises:
+        Exception: Si ocurre un error al guardar el modelo.
     """
     try:
         # Asegurar que el archivo se guarde siempre en models/
@@ -981,17 +1055,25 @@ def guardar_modelo(modelo: Union[RandomForestClassifier, xgb.XGBClassifier],
         raise
 
 
-def cargar_modelo(ruta_archivo: str, 
-                  expected_features: Optional[List[str]] = None) -> Union[RandomForestClassifier, xgb.XGBClassifier, None]:
+def cargar_modelo(
+    ruta_archivo: str, 
+    expected_features: Optional[List[str]] = None
+) -> Optional[Union[RandomForestClassifier, xgb.XGBClassifier]]:
     """
     Carga un modelo previamente guardado desde el disco.
     
+    Valida que el archivo exista y opcionalmente verifica que las features
+    del modelo coincidan con las esperadas.
+    
     Args:
-        ruta_archivo: Ruta completa del archivo del modelo (ej: 'models/bz_alpha_model.joblib')
-        expected_features: Lista de features esperadas para validar compatibilidad
+        ruta_archivo: Ruta completa del archivo del modelo.
+                     Ejemplo: 'models/bz_alpha_model.joblib'
+        expected_features: Lista de features esperadas para validar compatibilidad.
+                          Si se proporciona y no coinciden, se emite un warning.
     
     Returns:
-        Modelo cargado o None si hay error
+        Modelo cargado (RandomForestClassifier o XGBClassifier) o None si hay error
+        o el archivo no existe.
     """
     try:
         if not os.path.exists(ruta_archivo):
