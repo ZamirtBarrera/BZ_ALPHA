@@ -55,6 +55,7 @@ def ejecutar_paso_6(
     model_params = getattr(asset_config, 'MODEL_PARAMS', None)
 
     umbral_long = 0.5  # Default
+    selected_features = asset_config.FEATURES  # Por defecto usar todas las features (para RandomForest)
     if asset_config.MODELO_A_USAR == 'XGBoost':
         # Preparar conjunto de validación (últimos 30 días del entrenamiento)
         from datetime import timedelta
@@ -73,9 +74,10 @@ def ejecutar_paso_6(
             fecha_fin_val=fecha_fin_final.strftime('%Y-%m-%d')
         )
         if resultado is not None:
-            modelo_final, umbral_long = resultado
+            modelo_final, umbral_long, selected_features = resultado
         else:
             modelo_final = None
+            selected_features = asset_config.FEATURES  # Fallback a features originales
     else:
         modelo_final = model_trainer.entrenar_modelo_ventana(
             datos_completos,
@@ -131,16 +133,25 @@ def ejecutar_paso_6(
         metadata['umbral_long_optimizado'] = float(umbral_long)
         metadata['best_threshold'] = float(umbral_long)  # Clave adicional para compatibilidad con bot en vivo
         metadata['use_asymmetric_loss'] = True
+        # Agregar información de features seleccionadas
+        if 'selected_features' in locals() and selected_features is not None:
+            metadata['selected_features'] = selected_features
+            metadata['num_features_originales'] = len(asset_config.FEATURES)
+            metadata['num_features_seleccionadas'] = len(selected_features)
+            logger.info(f"[METADATA] Features seleccionadas: {len(selected_features)} de {len(asset_config.FEATURES)} originales")
         logger.info(f"[METADATA] Umbral optimizado para clase Long: {umbral_long:.3f}")
 
     ruta_modelo = f'models/bz_alpha_model_{asset_name}.joblib'
     logger.info(f"[MODEL] Guardando modelo en: {ruta_modelo}")
 
+    # Usar features seleccionadas si están disponibles, sino usar las originales
+    features_para_guardar = selected_features if 'selected_features' in locals() and selected_features is not None else asset_config.FEATURES
+
     model_trainer.guardar_modelo(
         modelo_final,
         ruta_modelo,
         metadata,
-        asset_config.FEATURES,
+        features_para_guardar,  # Guardar las features seleccionadas
         asset_config.TARGET
     )
 
@@ -148,12 +159,14 @@ def ejecutar_paso_6(
     logger.info("[VERIFICATION] Verificando integridad del modelo guardado...")
     logger.info("-" * 80)
 
-    modelo_cargado = model_trainer.cargar_modelo(ruta_modelo, asset_config.FEATURES)
+    # Usar features seleccionadas para validar si están disponibles
+    features_para_validar = selected_features if 'selected_features' in locals() and selected_features is not None else asset_config.FEATURES
+    modelo_cargado = model_trainer.cargar_modelo(ruta_modelo, features_para_validar)
     if modelo_cargado is not None:
         logger.info("[VERIFICATION] ✅ Modelo cargado y verificado correctamente")
         logger.info("[VERIFICATION] El modelo está listo para ser usado en producción")
         try:
-            muestra_test = datos_completos[asset_config.FEATURES].tail(5)
+            muestra_test = datos_completos[features_para_validar].tail(5)
             predicciones_test = modelo_cargado.predict(muestra_test)
             logger.info(f"[VERIFICATION] Test de predicción exitoso: {len(predicciones_test)} predicciones generadas")
         except Exception as exc:

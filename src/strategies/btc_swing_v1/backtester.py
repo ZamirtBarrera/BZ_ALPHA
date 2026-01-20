@@ -300,7 +300,7 @@ def ejecutar_walk_forward_analysis(datos_completos: pd.DataFrame,
                     fecha_fin_val=fecha_fin_train.strftime('%Y-%m-%d')
                 )
                 if resultado is not None:
-                    modelo, umbral_long = resultado
+                    modelo, umbral_long, _ = resultado  # Ignorar features seleccionadas en backtest
                 else:
                     modelo = None
             else:  # RandomForest

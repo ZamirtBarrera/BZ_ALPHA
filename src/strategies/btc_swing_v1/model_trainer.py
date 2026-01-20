@@ -13,6 +13,7 @@ from sklearn.metrics import accuracy_score, classification_report, precision_sco
 from typing import Optional, Dict, List, Union, Tuple, Any
 import xgboost as xgb
 from src.core.logger_config import get_logger
+from src.strategies.btc_swing_v1.feature_selector import FeatureSelector
 
 # Obtener logger configurado
 logger = get_logger()
@@ -188,9 +189,10 @@ def entrenar_modelo_xgboost(
                      umbral (opcional)
     
     Returns:
-        Tuple (modelo, umbral_optimizado):
+        Tuple (modelo, umbral_optimizado, selected_features):
         - modelo: Modelo XGBClassifier entrenado o None si hay error
         - umbral_optimizado: Umbral optimizado para clase Long (1) o 0.5 por defecto
+        - selected_features: Lista con las características seleccionadas por el FeatureSelector
     """
     if features is None:
         logger.error("[ERROR] Se requiere especificar las features para entrenar el modelo")
@@ -218,6 +220,37 @@ def entrenar_modelo_xgboost(
         if len(X_train) == 0:
             logger.error("[ERROR] No hay datos válidos para entrenar")
             return None
+        
+        # ========================================================================
+        # SMART FEATURE SELECTION: Seleccionar las mejores features usando RFE
+        # ========================================================================
+        logger.info("\n" + "=" * 70)
+        logger.info("[FEATURE_SELECTION] Aplicando selección inteligente de features...")
+        logger.info("=" * 70)
+        
+        # Instanciar FeatureSelector
+        feature_selector = FeatureSelector(
+            model_type='xgboost',  # Usar XGBoost ligero para selección
+            n_estimators=50,       # Modelo ligero para selección rápida
+            max_depth=4,           # Profundidad moderada
+            random_state=42
+        )
+        
+        # Seleccionar las mejores features (por defecto 20)
+        n_features_select = 20  # Número de features a seleccionar
+        selected_features = feature_selector.select_best_features(
+            X_train=X_train,
+            y_train=y_train,
+            n_features=n_features_select
+        )
+        
+        # Filtrar X_train para mantener solo las features seleccionadas
+        X_train = X_train[selected_features].copy()
+        logger.info(f"[FEATURE_SELECTION] ✅ X_train filtrado: {len(X_train.columns)} features seleccionadas")
+        
+        # Actualizar la lista de features para que contenga solo las seleccionadas
+        # (Esto se usará al guardar el modelo)
+        features = selected_features.copy()
         
         # Verificar distribución de clases para clasificación ternaria
         clases_unicas = sorted(y_train.unique())
@@ -261,13 +294,15 @@ def entrenar_modelo_xgboost(
             try:
                 datos_val = datos.loc[fecha_inicio_val:fecha_fin_val].copy()
                 if len(datos_val) > 0:
-                    X_val = datos_val[features].copy()
+                    # Filtrar X_val con las features seleccionadas
+                    X_val = datos_val[selected_features].copy()
                     y_val = datos_val[target].copy()
                     # Eliminar valores nulos
                     mask = ~(X_val.isnull().any(axis=1) | y_val.isnull())
                     X_val = X_val[mask]
                     y_val = y_val[mask]
                     logger.info(f"[MODEL] Conjunto de validación preparado: {len(X_val)} muestras")
+                    logger.info(f"[MODEL] Conjunto de validación usando {len(selected_features)} features seleccionadas")
             except Exception as e:
                 logger.warning(f"[WARNING] Error preparando conjunto de validación: {str(e)}")
         
@@ -541,11 +576,12 @@ def entrenar_modelo_xgboost(
             logger.info("[MODEL] ⚠️ No se proporcionó conjunto de validación, usando umbral por defecto 0.5")
             umbral_optimizado = 0.5
         
-        return modelo, umbral_optimizado
+        # Retornar modelo, umbral y features seleccionadas
+        return modelo, umbral_optimizado, features
         
     except Exception as e:
         logger.error(f"[ERROR] Error entrenando modelo XGBoost: {str(e)}")
-        return None
+        return None, None, None
 
 
 def analizar_importancia_features(
