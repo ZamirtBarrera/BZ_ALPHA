@@ -277,6 +277,25 @@ class LiveTradingBot:
                 resumen_base['precio_actual'] = precio_actual
                 return resumen_base
             
+            # Paso 6.5: Aplicar filtro ADX si la predicción es COMPRA (1)
+            # Este filtro se aplica DESPUÉS de la predicción para filtrar señales falsas
+            prediccion_original = prediccion
+            if prediccion == 1:
+                # Verificar ADX actual
+                if 'ADX_14' in datos_con_features.columns:
+                    adx_actual = datos_con_features['ADX_14'].iloc[-1]
+                    
+                    if pd.isna(adx_actual):
+                        logger.warning("[FILTER] ⚠️ ADX_14 es NaN, saltando filtro ADX")
+                    elif adx_actual < adx_threshold:
+                        # ADX bajo: filtrar señal de compra cambiando predicción a MANTENER (0)
+                        logger.info(f"[FILTER] 📉 Mercado lateral detectado (ADX={adx_actual:.2f}). Ignorando señal de compra.")
+                        prediccion = 0  # Cambiar a MANTENER
+                    else:
+                        logger.debug(f"[FILTER] ✅ ADX suficiente (ADX={adx_actual:.2f} >= {adx_threshold}). Señal de compra válida.")
+                else:
+                    logger.warning("[FILTER] ⚠️ ADX_14 no disponible, saltando filtro ADX")
+            
             # Paso 7: Verificar posición actual
             posicion_actual = obtener_posicion_actual(self.alpaca, ticker)
             en_posicion = posicion_actual is not None

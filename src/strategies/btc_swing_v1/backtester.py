@@ -610,7 +610,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                                 adx_filtrado = False
                             elif adx_valor < adx_threshold:
                                 # Tendencia débil: filtrar la operación
-                                logger.debug(f"[FILTER] 📉 Señal de compra ignorada por tendencia débil (ADX={adx_valor:.2f} < {adx_threshold})")
+                                logger.info(f"🚫 Señal de compra filtrada por ADX bajo ({adx_valor:.2f} < {adx_threshold})")
                                 adx_filtrado = True
                             else:
                                 # Tendencia fuerte: ADX >= umbral, continuar con la compra
