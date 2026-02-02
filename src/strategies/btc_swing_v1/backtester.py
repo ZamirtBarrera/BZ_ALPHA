@@ -1,30 +1,42 @@
 """
-BZ Alpha - Backtester v3.6 (SALIDA HÍBRIDA: BREAK-EVEN + TRAILING STOP)
+BZ Alpha - Backtester v3.7 (ESTRATEGIA ADAPTATIVA: TSL DINÁMICO + FILTROS MEJORADOS)
 Módulo crítico para Walk-Forward Analysis y Backtesting.
 
-VERSIÓN 3.6: ESTRATEGIA HÍBRIDA DE SALIDA (NUEVO)
-==================================================
+VERSIÓN 3.7: ESTRATEGIA ADAPTATIVA (NUEVO)
+===========================================
 - Estrategia: Long-Only con Walk-Forward Analysis
-- Trailing Stop Loss: 20% (optimizado mediante experimentación)
+- Trailing Stop Loss: Dinámico basado en ATR (High - 3*ATR_14)
 - Tamaño de Posición Dinámico: Basado en ATR
-- SALIDA HÍBRIDA: Break-Even + Trailing Stop Estándar
+- SALIDA HÍBRIDA: Break-Even + Trailing Stop Dinámico
 - Sin look-ahead bias: Predicciones out-of-sample con shift
 - Simulación realista: Costos de transacción incluidos
+- Operación 24/7: Sin restricción de días (domingos permitidos)
+- Filtro de Sobrecompra: RSI > 75 bloquea entradas
 
-LÓGICA DE SALIDA HÍBRIDA v3.6
+LÓGICA DE SALIDA HÍBRIDA v3.7
 ==============================
-Condición de ENTRADA: Señal = 1
+Condición de ENTRADA: Señal = 1 + RSI <= 75 + ADX >= umbral + OBV >= OBV_SMA_20
 Condición de SALIDA: TSL activado O (Señal = 0 Y Precio < SMA_20)
 
 REGLAS DE SALIDA:
-1. Trailing Stop Loss (TSL) Estándar: Basado en precio máximo del trade
+1. Trailing Stop Loss (TSL) Dinámico: High - (ATR_14 * 3.0)
+   - Se adapta a la volatilidad del activo
+   - Fallback: 10% fijo si ATR no está disponible
 2. Break-Even: Si ROI > 5%, mover Stop Loss a Precio Entrada + 1%
-   - El Stop Loss nunca baja: max(TSL_estándar, Precio_Entrada * 1.01)
-   - Solo un nivel de bloqueo (5%), el TSL estándar maneja el resto
+   - El Stop Loss nunca baja: max(TSL_dinámico, Precio_Entrada * 1.01)
+   - Solo un nivel de bloqueo (5%), el TSL dinámico maneja el resto
 
-Objetivo: Proteger ganancias tempranas sin restringir demasiado el precio
-- Break-Even asegura ganancias mínimas del 1% cuando ROI > 5%
-- TSL estándar permite que las ganancias continúen creciendo
+MEJORAS IMPLEMENTADAS v3.7
+===========================
+✓ Mejora #1: TSL Dinámico basado en ATR (High - 3*ATR_14)
+   - Se adapta automáticamente a la volatilidad del activo
+   - Mejor Profit Factor en activos volátiles
+✓ Mejora #2: Eliminado filtro de domingo
+   - Operación 24/7 permitida
+   - Filtros ADX y OBV se encargan de la calidad de la tendencia
+✓ Mejora #3: Filtro de Sobrecompra (RSI > 75)
+   - Evita entradas tardías cuando el activo está muy extendido
+   - Mejora el timing de entrada
 
 CORRECCIONES CRÍTICAS IMPLEMENTADAS
 ====================================
@@ -36,6 +48,7 @@ CORRECCIONES CRÍTICAS IMPLEMENTADAS
 ✓ Corrección #6: Análisis detallado de trades (v3.4)
 ✓ Corrección #7: Lógica de salida asimétrica (v3.5)
 ✓ Corrección #8: Estrategia híbrida Break-Even + TSL (v3.6)
+✓ Mejora #1-3: TSL dinámico, sin filtro domingo, filtro RSI (v3.7)
 
 GUARDIÁN DE RIESGO v3.0
 ========================
@@ -485,8 +498,17 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
             # LÓGICA DE SALIDA (Trailing Stop Loss o Señal de Venta)
             # ====================================================================
             if en_posicion:
-                # Calcular TSL estándar basado en precio máximo del trade
-                nivel_tsl_estandar = precio_maximo_trade * (1 - tsl_a_usar)
+                # Calcular TSL estándar basado en ATR (dinámico) o fallback fijo
+                # MEJORA 1: TSL Dinámico basado en ATR (se adapta a la volatilidad del activo)
+                if usar_riesgo_dinamico and 'ATR_14' in row and not pd.isna(row.get('ATR_14')):
+                    # Usar ATR_14 * 3.0 para calcular el trailing stop dinámico
+                    atr_valor = row['ATR_14']
+                    nivel_tsl_estandar = precio_maximo_trade - (atr_valor * 3.0)
+                    logger.debug(f"[TSL DINÁMICO] ATR_14: {atr_valor:.2f} | TSL: ${nivel_tsl_estandar:.2f} (High - 3*ATR)")
+                else:
+                    # Fallback: usar porcentaje fijo del 10% si ATR no está disponible
+                    nivel_tsl_estandar = precio_maximo_trade * (1 - 0.10)
+                    logger.debug(f"[TSL FALLBACK] ATR no disponible, usando 10% fijo: ${nivel_tsl_estandar:.2f}")
                 
                 # ====================================================================
                 # REGLA DE BLOQUEO BREAK-EVEN (Híbrida: Break-Even + TSL Estándar)
@@ -579,21 +601,37 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                     logger.debug(f"⚪ [MANTENER POSICIÓN] Todas las condiciones de salida son False. Manteniendo posición.")
 
             # ====================================================================
-            # LÓGICA DE ENTRADA: Señal de Compra (con Filtros: Domingo, ADX y Volumen)
+            # LÓGICA DE ENTRADA: Señal de Compra (con Filtros: RSI, ADX y Volumen)
+            # MEJORA 2: Eliminado filtro de domingo - operamos 24/7
             # ====================================================================
             if signal == 1 and not en_posicion:
                 # ====================================================================
-                # FILTRO DE DOMINGO: Prohibir compras los domingos (dia_semana == 6)
+                # MEJORA 3: FILTRO DE SOBRECOMPRA (RSI): Evitar comprar si RSI > 75
                 # ====================================================================
-                dia_semana = fecha.weekday()  # 0=Lunes, 1=Martes, ..., 6=Domingo
+                rsi_filtrado = False
                 
-                if dia_semana == 6:
-                    # Es domingo: ignorar señal de compra
-                    logger.debug(f"[FILTER] 🚫 Señal de compra ignorada por ser Domingo ({fecha.date()})")
-                    # NO usar 'continue' para permitir que el código actualice equity_curve más abajo
-                    # Simplemente NO entramos en el bloque de compra
-                else:
-                    # No es domingo: verificar siguiente filtro
+                try:
+                    rsi_valor = row.get('RSI', None)
+                    
+                    if rsi_valor is None or pd.isna(rsi_valor):
+                        # Si no hay valor de RSI, asumir condición válida (no filtrar)
+                        logger.debug(f"[FILTER] RSI no disponible en esta fecha. Asumiendo condición válida.")
+                        rsi_filtrado = False
+                    elif rsi_valor > 75:
+                        # Sobrecompra: filtrar la operación
+                        logger.debug(f"[FILTER] 🚫 Señal de compra ignorada por RSI alto (RSI={rsi_valor:.2f} > 75)")
+                        rsi_filtrado = True
+                    else:
+                        # RSI <= 75: condición válida, continuar con la compra
+                        logger.debug(f"[FILTER] ✅ RSI válido (RSI={rsi_valor:.2f} <= 75)")
+                        rsi_filtrado = False
+                except Exception as e:
+                    # Manejo de errores: si algo falla, asumir condición válida
+                    logger.warning(f"[FILTER] ⚠️ Error al evaluar RSI: {str(e)}. Asumiendo condición válida.")
+                    rsi_filtrado = False
+                
+                # Si el filtro RSI no bloqueó la operación, verificar siguiente filtro
+                if not rsi_filtrado:
                     # ====================================================================
                     # FILTRO DE ADX: Solo operar con tendencia fuerte (ADX >= umbral dinámico)
                     # ====================================================================
@@ -659,7 +697,7 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                         
                         # Si el filtro de volumen no bloqueó la operación, proceder con la compra
                         if not volumen_filtrado:
-                            # No es domingo, tendencia fuerte y volumen confirmado: proceder con la lógica de compra completa
+                            # RSI válido, tendencia fuerte y volumen confirmado: proceder con la lógica de compra completa
                             # ====================================================================
                             # 1. CÁLCULO DE RIESGO (Dinámico o Fijo)
                             # ====================================================================
