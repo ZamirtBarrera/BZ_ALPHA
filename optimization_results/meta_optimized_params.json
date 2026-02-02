@@ -1,0 +1,14 @@
+{
+    "n_estimators": 100,
+    "max_depth": 3,
+    "learning_rate": 0.23047112446266227,
+    "subsample": 0.7394936673785695,
+    "colsample_bytree": 0.6314703157915933,
+    "min_child_weight": 2,
+    "gamma": 0.18122228026866266,
+    "reg_alpha": 0.1425381065734005,
+    "reg_lambda": 0.6886599781802047,
+    "adx_threshold": 25,
+    "atr_multiplier": 1.9542923943393302,
+    "rsi_max_buy": 66
+}

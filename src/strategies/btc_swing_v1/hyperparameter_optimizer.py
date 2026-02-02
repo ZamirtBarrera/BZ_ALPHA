@@ -65,6 +65,13 @@ def objective(trial: optuna.Trial, train_data: pd.DataFrame, features: List[str]
             'reg_lambda': trial.suggest_float('reg_lambda', 0.0, 1.0),
             # HIPERPARÁMETRO DE FILTRO ADX: Umbral de fuerza de tendencia
             'adx_threshold': trial.suggest_int('adx_threshold', 10, 40, step=5),
+            # HIPERPARÁMETROS DE GESTIÓN DE SALIDA Y ENTRADA
+            # atr_multiplier: Multiplicador para Trailing Stop Loss basado en ATR
+            # Rango 1.5-4.0 permite stops ajustados (acciones lentas) o amplios (crypto)
+            'atr_multiplier': trial.suggest_float('atr_multiplier', 1.5, 4.0),
+            # rsi_max_buy: Umbral máximo de RSI para filtrar entradas sobrecompradas
+            # Rango 60-85 permite filtrar desde moderado hasta muy estricto
+            'rsi_max_buy': trial.suggest_int('rsi_max_buy', 60, 85),
         }
         
         # ====================================================================
@@ -101,8 +108,11 @@ def objective(trial: optuna.Trial, train_data: pd.DataFrame, features: List[str]
             y_train, y_val = y.iloc[train_idx], y.iloc[val_idx]
             
             # Entrenar modelo XGBoost con parámetros sugeridos
+            # Excluir parámetros de trading (no son de XGBoost): adx_threshold, atr_multiplier, rsi_max_buy
+            params_xgb = {k: v for k, v in params.items() 
+                          if k not in ['adx_threshold', 'atr_multiplier', 'rsi_max_buy']}
             modelo = xgb.XGBClassifier(
-                **{k: v for k, v in params.items() if k != 'adx_threshold'},  # Excluir adx_threshold de XGBoost
+                **params_xgb,
                 objective='binary:logistic',
                 eval_metric='logloss',
                 random_state=42,
@@ -124,32 +134,99 @@ def objective(trial: optuna.Trial, train_data: pd.DataFrame, features: List[str]
             señales_shifted = señales.shift(1).fillna(0).values
             
             # ====================================================================
-            # FILTRO ADX: Aplicar filtro de fuerza de tendencia antes de operar
+            # APLICAR FILTROS DE ENTRADA: ADX y RSI
             # ====================================================================
             adx_threshold = params['adx_threshold']
+            rsi_max_buy = params['rsi_max_buy']
+            atr_multiplier = params['atr_multiplier']  # Se usará en el backtester completo
             
-            if 'ADX_14' in datos_clean.columns:
-                adx_values = datos_clean.loc[y_val.index, 'ADX_14'].values
-                adx_series = pd.Series(adx_values, index=y_val.index)
-                adx_shifted = adx_series.shift(1).values
+            # Obtener datos necesarios para filtros
+            datos_val = datos_clean.loc[y_val.index]
+            
+            # Aplicar filtros de entrada: ADX y RSI
+            señales_filtradas = []
+            
+            for i in range(len(señales_shifted)):
+                señal = señales_shifted[i]
+                idx = y_val.index[i]
+                row = datos_val.loc[idx]
                 
-                señales_filtradas = []
-                for i, señal in enumerate(señales_shifted):
-                    if señal == 1:  # Señal de compra
-                        adx_val = adx_shifted[i]
-                        if pd.isna(adx_val) or adx_val == 0:
-                            señales_filtradas.append(1)
-                        elif adx_val >= adx_threshold:
-                            señales_filtradas.append(1)  # Tendencia fuerte
-                        else:
-                            señales_filtradas.append(0)  # Tendencia débil
+                if señal == 1:  # Señal de compra del modelo
+                    # Filtro RSI: Evitar comprar si RSI > rsi_max_buy
+                    rsi_filtrado = False
+                    if 'RSI' in row and not pd.isna(row.get('RSI')):
+                        rsi_valor = row['RSI']
+                        if rsi_valor > rsi_max_buy:
+                            rsi_filtrado = True
+                    
+                    # Filtro ADX: Solo operar con tendencia fuerte
+                    adx_filtrado = False
+                    if 'ADX_14' in row and not pd.isna(row.get('ADX_14')):
+                        adx_valor = row['ADX_14']
+                        if adx_valor < adx_threshold:
+                            adx_filtrado = True
+                    
+                    # Si pasa todos los filtros, permitir entrada
+                    if not rsi_filtrado and not adx_filtrado:
+                        señales_filtradas.append(1)  # Entrar
                     else:
-                        señales_filtradas.append(señal)
+                        señales_filtradas.append(0)  # Filtrar entrada
+                else:
+                    señales_filtradas.append(0)  # No comprar
+            
+            señales_filtradas = np.array(señales_filtradas)
+            
+            # ====================================================================
+            # SIMULACIÓN SIMPLIFICADA DE TRAILING STOP LOSS CON ATR
+            # ====================================================================
+            # Aplicar trailing stop loss simplificado usando atr_multiplier
+            # Esto afecta el score al limitar pérdidas en trades perdedores
+            retornos_estrategia_con_tsl = []
+            en_posicion = False
+            precio_entrada = 0.0
+            precio_maximo = 0.0
+            
+            for i in range(len(señales_filtradas)):
+                señal = señales_filtradas[i]
+                retorno_mercado = retornos_mercado[i]
+                idx = y_val.index[i]
+                row = datos_val.loc[idx]
+                precio_actual = row.get('Close', 0)
                 
-                señales_filtradas = np.array(señales_filtradas)
-                retornos_estrategia = señales_filtradas * retornos_mercado
-            else:
-                retornos_estrategia = señales_shifted * retornos_mercado
+                # Lógica de entrada
+                if señal == 1 and not en_posicion:
+                    en_posicion = True
+                    precio_entrada = precio_actual
+                    precio_maximo = precio_actual
+                    retornos_estrategia_con_tsl.append(retorno_mercado)
+                elif en_posicion:
+                    # Actualizar precio máximo
+                    precio_maximo = max(precio_maximo, precio_actual)
+                    
+                    # Calcular trailing stop loss
+                    if 'ATR_14' in row and not pd.isna(row.get('ATR_14')):
+                        atr_valor = row['ATR_14']
+                        nivel_tsl = precio_maximo - (atr_valor * atr_multiplier)
+                    else:
+                        # Fallback: 10% fijo
+                        nivel_tsl = precio_maximo * 0.90
+                    
+                    # Verificar si se activa el stop loss
+                    if precio_actual < nivel_tsl:
+                        # Salir de posición: aplicar pérdida limitada
+                        retorno_trade = (nivel_tsl - precio_entrada) / precio_entrada
+                        retornos_estrategia_con_tsl.append(retorno_trade)
+                        en_posicion = False
+                        precio_entrada = 0.0
+                        precio_maximo = 0.0
+                    else:
+                        # Mantener posición: aplicar retorno del mercado
+                        retornos_estrategia_con_tsl.append(retorno_mercado)
+                else:
+                    # Fuera del mercado
+                    retornos_estrategia_con_tsl.append(0.0)
+            
+            retornos_estrategia = np.array(retornos_estrategia_con_tsl)
             
             # ====================================================================
             # CALCULAR SHARPE RATIO DEL SPLIT ACTUAL
@@ -223,7 +300,7 @@ def _generar_vecino_parametros(params: Dict, perturbacion_min: float = 0.05,
     parametros_numericos = [
         'n_estimators', 'max_depth', 'learning_rate', 'adx_threshold',
         'subsample', 'colsample_bytree', 'min_child_weight', 'gamma',
-        'reg_alpha', 'reg_lambda'
+        'reg_alpha', 'reg_lambda', 'atr_multiplier', 'rsi_max_buy'
     ]
     
     for param_name in parametros_numericos:
@@ -233,7 +310,7 @@ def _generar_vecino_parametros(params: Dict, perturbacion_min: float = 0.05,
         valor_original = vecino[param_name]
         
         # Determinar tipo de parámetro
-        if param_name in ['n_estimators', 'max_depth', 'min_child_weight', 'adx_threshold']:
+        if param_name in ['n_estimators', 'max_depth', 'min_child_weight', 'adx_threshold', 'rsi_max_buy']:
             # Parámetros enteros
             if isinstance(valor_original, (int, np.integer)):
                 perturbacion = random.uniform(-perturbacion_max, perturbacion_max)
@@ -247,6 +324,8 @@ def _generar_vecino_parametros(params: Dict, perturbacion_min: float = 0.05,
                     valor_perturbado = max(1, valor_perturbado)
                 elif param_name == 'adx_threshold':
                     valor_perturbado = max(10, min(40, valor_perturbado))
+                elif param_name == 'rsi_max_buy':
+                    valor_perturbado = max(60, min(85, valor_perturbado))
                 vecino[param_name] = valor_perturbado
         else:
             # Parámetros flotantes
@@ -262,6 +341,8 @@ def _generar_vecino_parametros(params: Dict, perturbacion_min: float = 0.05,
                     valor_perturbado = max(0.0, min(0.5, valor_perturbado))
                 elif param_name in ['reg_alpha', 'reg_lambda']:
                     valor_perturbado = max(0.0, min(1.0, valor_perturbado))
+                elif param_name == 'atr_multiplier':
+                    valor_perturbado = max(1.5, min(4.0, valor_perturbado))
                 vecino[param_name] = valor_perturbado
     
     return vecino
@@ -320,8 +401,11 @@ def _evaluar_parametros_en_validacion(params: Dict, train_data: pd.DataFrame,
                 return None
         
         # Entrenar modelo con parámetros dados
+        # Excluir parámetros de trading (no son de XGBoost): adx_threshold, atr_multiplier, rsi_max_buy
+        params_xgb = {k: v for k, v in params.items() 
+                      if k not in ['adx_threshold', 'atr_multiplier', 'rsi_max_buy']}
         modelo = xgb.XGBClassifier(
-            **{k: v for k, v in params.items() if k != 'adx_threshold'},  # Excluir adx_threshold de XGBoost
+            **params_xgb,
             objective='binary:logistic',
             eval_metric='logloss',
             random_state=42,
@@ -341,31 +425,91 @@ def _evaluar_parametros_en_validacion(params: Dict, train_data: pd.DataFrame,
         señales_test = pd.Series(predicciones_test, index=y_test.index)
         señales_test_shifted = señales_test.shift(1).fillna(0).values
         
-        # Aplicar filtro ADX
+        # Obtener parámetros de trading
         adx_threshold = params.get('adx_threshold', 25)
+        rsi_max_buy = params.get('rsi_max_buy', 75)
+        atr_multiplier = params.get('atr_multiplier', 3.0)
         
-        if 'ADX_14' in test_data_clean.columns:
-            adx_values_test = test_data_clean['ADX_14'].values
-            adx_series_test = pd.Series(adx_values_test, index=y_test.index)
-            adx_test_shifted = adx_series_test.shift(1).values
+        # Aplicar filtros de entrada: ADX y RSI
+        señales_test_filtradas = []
+        
+        for i in range(len(señales_test_shifted)):
+            señal = señales_test_shifted[i]
+            idx = y_test.index[i]
+            row = test_data_clean.loc[idx]
             
-            señales_test_filtradas = []
-            for i, señal in enumerate(señales_test_shifted):
-                if señal == 1:
-                    adx_val = adx_test_shifted[i]
-                    if pd.isna(adx_val) or adx_val == 0:
-                        señales_test_filtradas.append(1)
-                    elif adx_val >= adx_threshold:
-                        señales_test_filtradas.append(1)
-                    else:
-                        señales_test_filtradas.append(0)
+            if señal == 1:  # Señal de compra del modelo
+                # Filtro RSI: Evitar comprar si RSI > rsi_max_buy
+                rsi_filtrado = False
+                if 'RSI' in row and not pd.isna(row.get('RSI')):
+                    rsi_valor = row['RSI']
+                    if rsi_valor > rsi_max_buy:
+                        rsi_filtrado = True
+                
+                # Filtro ADX: Solo operar con tendencia fuerte
+                adx_filtrado = False
+                if 'ADX_14' in row and not pd.isna(row.get('ADX_14')):
+                    adx_valor = row['ADX_14']
+                    if adx_valor < adx_threshold:
+                        adx_filtrado = True
+                
+                # Si pasa todos los filtros, permitir entrada
+                if not rsi_filtrado and not adx_filtrado:
+                    señales_test_filtradas.append(1)  # Entrar
                 else:
-                    señales_test_filtradas.append(señal)
+                    señales_test_filtradas.append(0)  # Filtrar entrada
+            else:
+                señales_test_filtradas.append(0)  # No comprar
+        
+        señales_test_filtradas = np.array(señales_test_filtradas)
+        
+        # Aplicar trailing stop loss simplificado con ATR
+        retornos_estrategia_test = []
+        en_posicion = False
+        precio_entrada = 0.0
+        precio_maximo = 0.0
+        
+        for i in range(len(señales_test_filtradas)):
+            señal = señales_test_filtradas[i]
+            retorno_mercado = retornos_mercado_test[i]
+            idx = y_test.index[i]
+            row = test_data_clean.loc[idx]
+            precio_actual = row.get('Close', 0)
             
-            señales_test_filtradas = np.array(señales_test_filtradas)
-            retornos_estrategia_test = señales_test_filtradas * retornos_mercado_test
-        else:
-            retornos_estrategia_test = señales_test_shifted * retornos_mercado_test
+            # Lógica de entrada
+            if señal == 1 and not en_posicion:
+                en_posicion = True
+                precio_entrada = precio_actual
+                precio_maximo = precio_actual
+                retornos_estrategia_test.append(retorno_mercado)
+            elif en_posicion:
+                # Actualizar precio máximo
+                precio_maximo = max(precio_maximo, precio_actual)
+                
+                # Calcular trailing stop loss
+                if 'ATR_14' in row and not pd.isna(row.get('ATR_14')):
+                    atr_valor = row['ATR_14']
+                    nivel_tsl = precio_maximo - (atr_valor * atr_multiplier)
+                else:
+                    # Fallback: 10% fijo
+                    nivel_tsl = precio_maximo * 0.90
+                
+                # Verificar si se activa el stop loss
+                if precio_actual < nivel_tsl:
+                    # Salir de posición: aplicar pérdida limitada
+                    retorno_trade = (nivel_tsl - precio_entrada) / precio_entrada
+                    retornos_estrategia_test.append(retorno_trade)
+                    en_posicion = False
+                    precio_entrada = 0.0
+                    precio_maximo = 0.0
+                else:
+                    # Mantener posición: aplicar retorno del mercado
+                    retornos_estrategia_test.append(retorno_mercado)
+            else:
+                # Fuera del mercado
+                retornos_estrategia_test.append(0.0)
+        
+        retornos_estrategia_test = np.array(retornos_estrategia_test)
         
         # Calcular Sharpe Ratio
         retornos_test_array = np.array(retornos_estrategia_test)
@@ -715,8 +859,11 @@ def _ejecutar_test_estabilidad_con_tscv(best_params: Dict, best_sharpe: float,
                 X_train, X_val = X.iloc[train_idx], X.iloc[val_idx]
                 y_train, y_val = y.iloc[train_idx], y.iloc[val_idx]
                 
+                # Excluir parámetros de trading (no son de XGBoost)
+                params_xgb = {k: v for k, v in vecino_params.items() 
+                              if k not in ['adx_threshold', 'atr_multiplier', 'rsi_max_buy']}
                 modelo = xgb.XGBClassifier(
-                    **{k: v for k, v in vecino_params.items() if k != 'adx_threshold'},
+                    **params_xgb,
                     objective='binary:logistic',
                     eval_metric='logloss',
                     random_state=42,
@@ -731,29 +878,94 @@ def _ejecutar_test_estabilidad_con_tscv(best_params: Dict, best_sharpe: float,
                 señales = pd.Series(predicciones, index=y_val.index)
                 señales_shifted = señales.shift(1).fillna(0).values
                 
+                # Obtener parámetros de trading
                 adx_threshold = vecino_params.get('adx_threshold', 25)
-                if 'ADX_14' in datos_clean.columns:
-                    adx_values = datos_clean.loc[y_val.index, 'ADX_14'].values
-                    adx_series = pd.Series(adx_values, index=y_val.index)
-                    adx_shifted = adx_series.shift(1).values
+                rsi_max_buy = vecino_params.get('rsi_max_buy', 75)
+                atr_multiplier = vecino_params.get('atr_multiplier', 3.0)
+                
+                # Obtener datos necesarios para filtros
+                datos_val = datos_clean.loc[y_val.index]
+                
+                # Aplicar filtros de entrada: ADX y RSI
+                señales_filtradas = []
+                
+                for j in range(len(señales_shifted)):
+                    señal = señales_shifted[j]
+                    idx = y_val.index[j]
+                    row = datos_val.loc[idx]
                     
-                    señales_filtradas = []
-                    for j, señal in enumerate(señales_shifted):
-                        if señal == 1:
-                            adx_val = adx_shifted[j]
-                            if pd.isna(adx_val) or adx_val == 0:
-                                señales_filtradas.append(1)
-                            elif adx_val >= adx_threshold:
-                                señales_filtradas.append(1)
-                            else:
-                                señales_filtradas.append(0)
+                    if señal == 1:  # Señal de compra del modelo
+                        # Filtro RSI: Evitar comprar si RSI > rsi_max_buy
+                        rsi_filtrado = False
+                        if 'RSI' in row and not pd.isna(row.get('RSI')):
+                            rsi_valor = row['RSI']
+                            if rsi_valor > rsi_max_buy:
+                                rsi_filtrado = True
+                        
+                        # Filtro ADX: Solo operar con tendencia fuerte
+                        adx_filtrado = False
+                        if 'ADX_14' in row and not pd.isna(row.get('ADX_14')):
+                            adx_valor = row['ADX_14']
+                            if adx_valor < adx_threshold:
+                                adx_filtrado = True
+                        
+                        # Si pasa todos los filtros, permitir entrada
+                        if not rsi_filtrado and not adx_filtrado:
+                            señales_filtradas.append(1)  # Entrar
                         else:
-                            señales_filtradas.append(señal)
+                            señales_filtradas.append(0)  # Filtrar entrada
+                    else:
+                        señales_filtradas.append(0)  # No comprar
+                
+                señales_filtradas = np.array(señales_filtradas)
+                
+                # Aplicar trailing stop loss simplificado con ATR
+                retornos_estrategia = []
+                en_posicion = False
+                precio_entrada = 0.0
+                precio_maximo = 0.0
+                
+                for j in range(len(señales_filtradas)):
+                    señal = señales_filtradas[j]
+                    retorno_mercado = retornos_mercado[j]
+                    idx = y_val.index[j]
+                    row = datos_val.loc[idx]
+                    precio_actual = row.get('Close', 0)
                     
-                    señales_filtradas = np.array(señales_filtradas)
-                    retornos_estrategia = señales_filtradas * retornos_mercado
-                else:
-                    retornos_estrategia = señales_shifted * retornos_mercado
+                    # Lógica de entrada
+                    if señal == 1 and not en_posicion:
+                        en_posicion = True
+                        precio_entrada = precio_actual
+                        precio_maximo = precio_actual
+                        retornos_estrategia.append(retorno_mercado)
+                    elif en_posicion:
+                        # Actualizar precio máximo
+                        precio_maximo = max(precio_maximo, precio_actual)
+                        
+                        # Calcular trailing stop loss
+                        if 'ATR_14' in row and not pd.isna(row.get('ATR_14')):
+                            atr_valor = row['ATR_14']
+                            nivel_tsl = precio_maximo - (atr_valor * atr_multiplier)
+                        else:
+                            # Fallback: 10% fijo
+                            nivel_tsl = precio_maximo * 0.90
+                        
+                        # Verificar si se activa el stop loss
+                        if precio_actual < nivel_tsl:
+                            # Salir de posición: aplicar pérdida limitada
+                            retorno_trade = (nivel_tsl - precio_entrada) / precio_entrada
+                            retornos_estrategia.append(retorno_trade)
+                            en_posicion = False
+                            precio_entrada = 0.0
+                            precio_maximo = 0.0
+                        else:
+                            # Mantener posición: aplicar retorno del mercado
+                            retornos_estrategia.append(retorno_mercado)
+                    else:
+                        # Fuera del mercado
+                        retornos_estrategia.append(0.0)
+                
+                retornos_estrategia = np.array(retornos_estrategia)
                 
                 retornos_array = np.array(retornos_estrategia)
                 mean_return = np.mean(retornos_array)
@@ -992,8 +1204,11 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
             logger.info(f"[HOLDOUT] Evaluando modelo final contra {len(X_test)} muestras de test_data (Holdout)")
             
             # Entrenar modelo final con TODOS los datos de train_data
+            # Excluir parámetros de trading (no son de XGBoost): adx_threshold, atr_multiplier, rsi_max_buy
+            params_xgb = {k: v for k, v in best_params.items() 
+                          if k not in ['adx_threshold', 'atr_multiplier', 'rsi_max_buy']}
             modelo_final = xgb.XGBClassifier(
-                **{k: v for k, v in best_params.items() if k != 'adx_threshold'},  # Excluir adx_threshold de XGBoost
+                **params_xgb,
                 objective='binary:logistic',
                 eval_metric='logloss',
                 random_state=42,
@@ -1013,32 +1228,91 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
             señales_test = pd.Series(predicciones_test, index=y_test.index)
             señales_test_shifted = señales_test.shift(1).fillna(0).values
             
-            # Aplicar filtro ADX
-            adx_threshold = best_params['adx_threshold']
+            # Obtener parámetros de trading
+            adx_threshold = best_params.get('adx_threshold', 25)
+            rsi_max_buy = best_params.get('rsi_max_buy', 75)
+            atr_multiplier = best_params.get('atr_multiplier', 3.0)
             
-            if 'ADX_14' in test_data_clean.columns:
-                adx_values_test = test_data_clean['ADX_14'].values
-                adx_series_test = pd.Series(adx_values_test, index=y_test.index)
-                adx_test_shifted = adx_series_test.shift(1).values
+            # Aplicar filtros de entrada: ADX y RSI
+            señales_test_filtradas = []
+            
+            for i in range(len(señales_test_shifted)):
+                señal = señales_test_shifted[i]
+                idx = y_test.index[i]
+                row = test_data_clean.loc[idx]
                 
-                señales_test_filtradas = []
-                for i, señal in enumerate(señales_test_shifted):
-                    if señal == 1:
-                        adx_val = adx_test_shifted[i]
-                        if pd.isna(adx_val) or adx_val == 0:
-                            señales_test_filtradas.append(1)
-                        elif adx_val >= adx_threshold:
-                            señales_test_filtradas.append(1)
-                        else:
-                            señales_test_filtradas.append(0)
+                if señal == 1:  # Señal de compra del modelo
+                    # Filtro RSI: Evitar comprar si RSI > rsi_max_buy
+                    rsi_filtrado = False
+                    if 'RSI' in row and not pd.isna(row.get('RSI')):
+                        rsi_valor = row['RSI']
+                        if rsi_valor > rsi_max_buy:
+                            rsi_filtrado = True
+                    
+                    # Filtro ADX: Solo operar con tendencia fuerte
+                    adx_filtrado = False
+                    if 'ADX_14' in row and not pd.isna(row.get('ADX_14')):
+                        adx_valor = row['ADX_14']
+                        if adx_valor < adx_threshold:
+                            adx_filtrado = True
+                    
+                    # Si pasa todos los filtros, permitir entrada
+                    if not rsi_filtrado and not adx_filtrado:
+                        señales_test_filtradas.append(1)  # Entrar
                     else:
-                        señales_test_filtradas.append(señal)
+                        señales_test_filtradas.append(0)  # Filtrar entrada
+                else:
+                    señales_test_filtradas.append(0)  # No comprar
+            
+            señales_test_filtradas = np.array(señales_test_filtradas)
+            
+            # Aplicar trailing stop loss simplificado con ATR
+            retornos_estrategia_test = []
+            en_posicion = False
+            precio_entrada = 0.0
+            precio_maximo = 0.0
+            
+            for i in range(len(señales_test_filtradas)):
+                señal = señales_test_filtradas[i]
+                retorno_mercado = retornos_mercado_test[i]
+                idx = y_test.index[i]
+                row = test_data_clean.loc[idx]
+                precio_actual = row.get('Close', 0)
                 
-                señales_test_filtradas = np.array(señales_test_filtradas)
-                retornos_estrategia_test = señales_test_filtradas * retornos_mercado_test
-            else:
-                logger.warning("[HOLDOUT] ADX_14 no encontrado en datos de holdout. Usando señales sin filtrar.")
-                retornos_estrategia_test = señales_test_shifted * retornos_mercado_test
+                # Lógica de entrada
+                if señal == 1 and not en_posicion:
+                    en_posicion = True
+                    precio_entrada = precio_actual
+                    precio_maximo = precio_actual
+                    retornos_estrategia_test.append(retorno_mercado)
+                elif en_posicion:
+                    # Actualizar precio máximo
+                    precio_maximo = max(precio_maximo, precio_actual)
+                    
+                    # Calcular trailing stop loss
+                    if 'ATR_14' in row and not pd.isna(row.get('ATR_14')):
+                        atr_valor = row['ATR_14']
+                        nivel_tsl = precio_maximo - (atr_valor * atr_multiplier)
+                    else:
+                        # Fallback: 10% fijo
+                        nivel_tsl = precio_maximo * 0.90
+                    
+                    # Verificar si se activa el stop loss
+                    if precio_actual < nivel_tsl:
+                        # Salir de posición: aplicar pérdida limitada
+                        retorno_trade = (nivel_tsl - precio_entrada) / precio_entrada
+                        retornos_estrategia_test.append(retorno_trade)
+                        en_posicion = False
+                        precio_entrada = 0.0
+                        precio_maximo = 0.0
+                    else:
+                        # Mantener posición: aplicar retorno del mercado
+                        retornos_estrategia_test.append(retorno_mercado)
+                else:
+                    # Fuera del mercado
+                    retornos_estrategia_test.append(0.0)
+            
+            retornos_estrategia_test = np.array(retornos_estrategia_test)
             
             # Calcular métricas en holdout
             retornos_test_array = np.array(retornos_estrategia_test)

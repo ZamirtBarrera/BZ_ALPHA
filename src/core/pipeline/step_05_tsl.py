@@ -17,7 +17,8 @@ def ejecutar_paso_5(
     datos_completos: pd.DataFrame,
     predicciones_consolidadas: pd.DataFrame,
     asset_config,
-    strategy_modules
+    strategy_modules,
+    params_optimizados: Optional[Dict] = None
 ) -> Tuple[pd.DataFrame, List[Dict], Dict, Dict, Dict, Dict]:
     """
     PASO 4: OPTIMIZACIÓN DE TRAILING STOP LOSS Y ANÁLISIS COMPARATIVO
@@ -54,7 +55,8 @@ def ejecutar_paso_5(
             predicciones=predicciones_consolidadas,
             ticker=asset_config.TICKER,
             tsl_valor=tsl,
-            asset_config=asset_config
+            asset_config=asset_config,
+            params_optimizados=params_optimizados
         )
 
         resultados_tsl.append({

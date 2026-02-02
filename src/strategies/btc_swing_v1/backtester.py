@@ -501,10 +501,11 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                 # Calcular TSL estándar basado en ATR (dinámico) o fallback fijo
                 # MEJORA 1: TSL Dinámico basado en ATR (se adapta a la volatilidad del activo)
                 if usar_riesgo_dinamico and 'ATR_14' in row and not pd.isna(row.get('ATR_14')):
-                    # Usar ATR_14 * 3.0 para calcular el trailing stop dinámico
+                    # Usar ATR_14 * atr_multiplier (optimizado) para calcular el trailing stop dinámico
                     atr_valor = row['ATR_14']
-                    nivel_tsl_estandar = precio_maximo_trade - (atr_valor * 3.0)
-                    logger.debug(f"[TSL DINÁMICO] ATR_14: {atr_valor:.2f} | TSL: ${nivel_tsl_estandar:.2f} (High - 3*ATR)")
+                    atr_multiplier = params_optimizados.get('atr_multiplier', 3.0)  # Valor por defecto: 3.0
+                    nivel_tsl_estandar = precio_maximo_trade - (atr_valor * atr_multiplier)
+                    logger.debug(f"[TSL DINÁMICO] ATR_14: {atr_valor:.2f} | Multiplicador: {atr_multiplier:.2f} | TSL: ${nivel_tsl_estandar:.2f} (High - {atr_multiplier:.2f}*ATR)")
                 else:
                     # Fallback: usar porcentaje fijo del 10% si ATR no está disponible
                     nivel_tsl_estandar = precio_maximo_trade * (1 - 0.10)
@@ -606,9 +607,10 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
             # ====================================================================
             if signal == 1 and not en_posicion:
                 # ====================================================================
-                # MEJORA 3: FILTRO DE SOBRECOMPRA (RSI): Evitar comprar si RSI > 75
+                # MEJORA 3: FILTRO DE SOBRECOMPRA (RSI): Evitar comprar si RSI > rsi_max_buy (optimizado)
                 # ====================================================================
                 rsi_filtrado = False
+                rsi_max_buy = params_optimizados.get('rsi_max_buy', 75)  # Valor por defecto: 75
                 
                 try:
                     rsi_valor = row.get('RSI', None)
@@ -617,13 +619,13 @@ def ejecutar_backtesting(datos_completos: pd.DataFrame, predicciones: pd.Series,
                         # Si no hay valor de RSI, asumir condición válida (no filtrar)
                         logger.debug(f"[FILTER] RSI no disponible en esta fecha. Asumiendo condición válida.")
                         rsi_filtrado = False
-                    elif rsi_valor > 75:
+                    elif rsi_valor > rsi_max_buy:
                         # Sobrecompra: filtrar la operación
-                        logger.debug(f"[FILTER] 🚫 Señal de compra ignorada por RSI alto (RSI={rsi_valor:.2f} > 75)")
+                        logger.debug(f"[FILTER] 🚫 Señal de compra ignorada por RSI alto (RSI={rsi_valor:.2f} > {rsi_max_buy})")
                         rsi_filtrado = True
                     else:
-                        # RSI <= 75: condición válida, continuar con la compra
-                        logger.debug(f"[FILTER] ✅ RSI válido (RSI={rsi_valor:.2f} <= 75)")
+                        # RSI <= rsi_max_buy: condición válida, continuar con la compra
+                        logger.debug(f"[FILTER] ✅ RSI válido (RSI={rsi_valor:.2f} <= {rsi_max_buy})")
                         rsi_filtrado = False
                 except Exception as e:
                     # Manejo de errores: si algo falla, asumir condición válida

@@ -95,7 +95,8 @@ def ejecutar_pipeline_completo(
             datos_completos,
             predicciones_consolidadas,
             asset_config,
-            strategy_modules
+            strategy_modules,
+            params_optimizados=best_params
         )
 
         # Paso 6: Entrenamiento final
