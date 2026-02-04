@@ -1,6 +1,6 @@
 """
-BZ Alpha - Configuración para SMCI
-Configuración del activo SMCI.
+BZ Alpha - Configuración para TRX
+Configuración del activo TRX/USD.
 """
 
 from datetime import datetime
@@ -10,7 +10,7 @@ from datetime import datetime
 # ============================================================================
 
 # Activo financiero a analizar
-TICKER = 'SMCI'
+TICKER = 'TRX-USD'
 
 # Rango de fechas para análisis histórico
 FECHA_INICIO = '2017-01-01'
@@ -71,25 +71,3 @@ COSTOS_TRANSACCION = 0.001  # 0.1%
 
 # Porcentaje de Trailing Stop Loss (como decimal)
 TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
-
-# ============================================================================
-# CONFIGURACIÓN DE HIPERPARÁMETROS DEL MODELO (INYECCIÓN DE DEPENDENCIAS)
-# ============================================================================
-
-# Perfil E - High Precision (Francotirador)
-# Optimizado para activos con bajo rendimiento
-# Diseñado para detectar patrones sutiles y filtrar ruido agresivamente
-MODEL_PARAMS = {
-    'n_estimators': 3000,
-    'max_depth': 9,
-    'learning_rate': 0.005,      # Aprendizaje muy fino
-    'subsample': 0.6,
-    'colsample_bytree': 0.6,
-    'min_child_weight': 15,      # FILTRO CLAVE: Ignora ruido de mercado
-    'gamma': 0.4,                # UMBRAL ALTO: Solo entradas claras
-    'reg_alpha': 1.0,
-    'reg_lambda': 3.0,
-    'random_state': 42,
-    'scale_pos_weight': 1
-}
-

@@ -7,14 +7,18 @@ import os
 from pathlib import Path
 from typing import List
 
+# Importar configuración central
+from src.config.settings import STOCKS_CRAZY_5, CRYPTO_ARMY_15
+
 
 # ============================================================================
 # LISTAS DE ACTIVOS
 # ============================================================================
 
-CRYPTOS = ['BTC/USD', 'ETH/USD', 'SOL/USD', 'BNB/USD', 'XRP/USD', 'ADA/USD', 'AVAX/USD', 'DOGE/USD']
-
-STOCKS = ['NVDA', 'MSTR', 'COIN', 'TSLA', 'AMD', 'PLTR', 'META', 'NFLX', 'AMZN', 'GOOGL', 'MSFT', 'AAPL']
+# --- BZ ALPHA: VOLATILITY EDITION ---
+# Convertir formatos: BTC-USD -> BTC/USD para compatibilidad con el generador
+CRYPTOS = [crypto.replace('-', '/') for crypto in CRYPTO_ARMY_15]
+STOCKS = STOCKS_CRAZY_5
 
 
 # ============================================================================

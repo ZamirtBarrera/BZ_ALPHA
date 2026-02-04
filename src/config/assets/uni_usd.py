@@ -1,6 +1,6 @@
 """
-BZ Alpha - Configuración para DOT
-Configuración del activo DOT/USD (Polkadot - Volatilidad Media/Alta).
+BZ Alpha - Configuración para UNI
+Configuración del activo UNI/USD.
 """
 
 from datetime import datetime
@@ -10,7 +10,7 @@ from datetime import datetime
 # ============================================================================
 
 # Activo financiero a analizar
-TICKER = 'DOT-USD'
+TICKER = 'UNI-USD'
 
 # Rango de fechas para análisis histórico
 FECHA_INICIO = '2017-01-01'
@@ -71,25 +71,3 @@ COSTOS_TRANSACCION = 0.001  # 0.1%
 
 # Porcentaje de Trailing Stop Loss (como decimal)
 TRAILING_STOP_PCT = 0.20  # 20% de distancia desde el precio máximo alcanzado
-
-# ============================================================================
-# CONFIGURACIÓN DE HIPERPARÁMETROS DEL MODELO (INYECCIÓN DE DEPENDENCIAS)
-# ============================================================================
-
-# Configuración Volatilidad Media/Alta
-# Optimizado para cobertura (Hedge) en mercados bajistas
-MODEL_PARAMS = {
-    'n_estimators': 1000,
-    'learning_rate': 0.02,
-    'max_depth': 7,
-    'subsample': 0.8,
-    'colsample_bytree': 0.8,
-    'min_child_weight': 5,
-    'gamma': 0.1,
-    'random_state': 42
-}
-
-
-
-
-
