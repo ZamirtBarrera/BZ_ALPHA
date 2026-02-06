@@ -1,6 +1,6 @@
 """
-BZ Alpha - Configuración para ADA
-Configuración del activo ADA/USD.
+BZ Alpha - Configuración para INJ
+Configuración del activo INJ/USD.
 """
 
 from datetime import datetime
@@ -10,7 +10,7 @@ from datetime import datetime
 # ============================================================================
 
 # Activo financiero a analizar
-TICKER = 'ADA-USD'
+TICKER = 'INJ-USD'
 
 # Rango de fechas para análisis histórico
 FECHA_INICIO = '2017-01-01'

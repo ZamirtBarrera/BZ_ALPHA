@@ -170,7 +170,7 @@ def generate_config_files(output_dir: str = 'src/config/assets') -> List[str]:
             f.write(content)
         
         created_files.append(filename)
-        print(f"  ✅ Creado: {filepath}")
+        print(f"  [OK] Creado: {filepath}")
     
     return created_files
 
@@ -190,7 +190,7 @@ if __name__ == "__main__":
         
         print()
         print("=" * 70)
-        print("✅ GENERACIÓN COMPLETADA")
+        print("[OK] GENERACION COMPLETADA")
         print("=" * 70)
         print(f"\nTotal de archivos creados: {len(created_files)}")
         print("\nArchivos generados:")
@@ -200,7 +200,7 @@ if __name__ == "__main__":
         print("\n" + "=" * 70)
         
     except Exception as e:
-        print(f"\n❌ ERROR durante la generación: {str(e)}")
+        print(f"\n[ERROR] ERROR durante la generacion: {str(e)}")
         import traceback
         traceback.print_exc()
         exit(1)

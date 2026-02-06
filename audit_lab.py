@@ -39,8 +39,25 @@ logger = setup_logging()
 # CONFIGURACIÓN DE LABORATORIO
 # ============================================================================
 
-# Lista de activos del laboratorio (EDITABLE)
-LAB_ASSETS = ['nflx']
+# Importar configuración central para obtener los nuevos activos
+from src.config.settings import ACTIVE_TICKERS, CRYPTO_ARMY_15
+
+# Convertir tickers al formato de nombres de archivo (minúsculas, guiones a guiones bajos)
+def ticker_to_filename(ticker: str) -> str:
+    """Convierte un ticker (ej: 'FTM-USD') al formato de nombre de archivo (ej: 'ftm_usd')."""
+    return ticker.lower().replace('-', '_')
+
+# Lista de activos del laboratorio por defecto (nuevos activos agregados)
+# Derivar dinámicamente los nuevos activos desde ACTIVE_TICKERS
+# Los nuevos activos son: FTM-USD, RNDR-USD, INJ-USD (agregados recientemente)
+NEW_ASSETS_TICKERS = ['FTM-USD', 'RNDR-USD', 'INJ-USD']
+# Validar que los nuevos activos estén en ACTIVE_TICKERS
+for ticker in NEW_ASSETS_TICKERS:
+    if ticker not in ACTIVE_TICKERS:
+        import logging
+        logging.warning(f"[LAB] Advertencia: {ticker} no está en ACTIVE_TICKERS")
+
+LAB_ASSETS = [ticker_to_filename(ticker) for ticker in NEW_ASSETS_TICKERS]
 
 
 # ============================================================================
@@ -312,7 +329,7 @@ def audit_lab(assets: List[str] = None) -> pd.DataFrame:
     
     # Procesar cada activo del laboratorio
     for i, asset_name in enumerate(assets, 1):
-        logger.info(f"\n[LAB-AUDIT] [{i}/{len(LAB_ASSETS)}] Procesando: {asset_name}")
+        logger.info(f"\n[LAB-AUDIT] [{i}/{len(assets)}] Procesando: {asset_name}")
         
         resultado = ejecutar_backtest_activo(asset_name)
         if resultado:
@@ -466,14 +483,42 @@ def imprimir_mini_resumen(df: pd.DataFrame):
 
 def main():
     """Función principal."""
-    parser = argparse.ArgumentParser(description='Auditor de Laboratorio BZ Alpha')
-    parser.add_argument('--asset', type=str, help='Activo específico a auditar (ej: ltc_usd)')
+    parser = argparse.ArgumentParser(
+        description='Auditor de Laboratorio BZ Alpha',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Ejemplos de uso:
+  python audit_lab.py                                    # Audita los nuevos activos por defecto (FTM, RNDR, INJ)
+  python audit_lab.py --asset ftm_usd                    # Audita solo FTM-USD
+  python audit_lab.py --assets ftm_usd,rndr_usd,inj_usd  # Audita múltiples activos específicos
+  python audit_lab.py --assets ftm_usd,rndr_usd          # Audita solo FTM y RNDR
+        """
+    )
+    parser.add_argument(
+        '--asset', 
+        type=str, 
+        help='Activo específico a auditar (ej: ftm_usd). Formato: nombre_archivo sin extensión.'
+    )
+    parser.add_argument(
+        '--assets', 
+        type=str, 
+        help='Lista de activos separados por comas (ej: ftm_usd,rndr_usd,inj_usd). Formato: nombres_archivo sin extensión.'
+    )
     args = parser.parse_args()
     
-    # Si se proporciona --asset, usar solo ese activo
-    assets_to_audit = LAB_ASSETS.copy()
-    if args.asset:
+    # Determinar qué activos auditar
+    assets_to_audit = LAB_ASSETS.copy()  # Por defecto: nuevos activos
+    
+    if args.assets:
+        # Si se proporciona --assets, usar esa lista (separada por comas)
+        assets_to_audit = [asset.strip() for asset in args.assets.split(',')]
+        logger.info(f"[LAB-AUDIT] Usando activos proporcionados por --assets: {assets_to_audit}")
+    elif args.asset:
+        # Si se proporciona --asset, usar solo ese activo
         assets_to_audit = [args.asset]
+        logger.info(f"[LAB-AUDIT] Usando activo proporcionado por --asset: {args.asset}")
+    else:
+        logger.info(f"[LAB-AUDIT] Usando activos por defecto (nuevos activos): {assets_to_audit}")
     
     start_time = datetime.now()
     

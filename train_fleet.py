@@ -19,7 +19,7 @@ import joblib
 import pandas as pd
 
 # Importar configuración central
-from src.config.settings import STOCKS_CRAZY_5, CRYPTO_ARMY_15
+from src.config.settings import ACTIVE_TICKERS
 
 
 # ============================================================================
@@ -98,14 +98,15 @@ def scan_asset_files(assets_dir: Path) -> List[str]:
     asset_files = []
     
     # --- BZ ALPHA: VOLATILITY EDITION ---
-    # Lista esperada de activos para validación (20 activos totales: 15 cryptos + 5 stocks)
+    # Lista esperada de activos para validación (dinámica desde settings.py)
     # Convertir tickers al formato de nombres de archivo (minúsculas, guiones a guiones bajos)
     def ticker_to_filename(ticker: str) -> str:
         """Convierte un ticker (ej: 'BTC-USD', 'MSTR') al formato de nombre de archivo (ej: 'btc_usd', 'mstr')."""
         return ticker.lower().replace('-', '_')
     
+    # Usar ACTIVE_TICKERS (lista maestra dinámica) en lugar de listas hardcodeadas
     ACTIVOS_ESPERADOS = [
-        ticker_to_filename(ticker) for ticker in CRYPTO_ARMY_15 + STOCKS_CRAZY_5
+        ticker_to_filename(ticker) for ticker in ACTIVE_TICKERS
     ]
     
     # Buscar todos los archivos .py

@@ -30,8 +30,18 @@ from tqdm import tqdm
 # CONFIGURACIÓN DE LABORATORIO
 # ============================================================================
 
-# Lista de activos del laboratorio (EDITABLE)
-LAB_ASSETS = ['nflx']
+# Importar configuración central
+from src.config.settings import ACTIVE_TICKERS
+
+# Convertir tickers al formato de nombres de archivo (minúsculas, guiones a guiones bajos)
+def ticker_to_filename(ticker: str) -> str:
+    """Convierte un ticker (ej: 'FTM-USD') al formato de nombre de archivo (ej: 'ftm_usd')."""
+    return ticker.lower().replace('-', '_')
+
+# Lista de activos del laboratorio por defecto (nuevos activos agregados)
+# Por defecto: FTM-USD, RNDR-USD, INJ-USD (los nuevos activos de la estrategia Volatility Edition)
+NEW_ASSETS_TICKERS = ['FTM-USD', 'RNDR-USD', 'INJ-USD']
+LAB_ASSETS = [ticker_to_filename(ticker) for ticker in NEW_ASSETS_TICKERS]
 
 # Archivo de log para errores
 LOG_FILE = 'logs/train_lab.log'

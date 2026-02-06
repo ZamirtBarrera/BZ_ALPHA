@@ -1,6 +1,6 @@
 """
-BZ Alpha - Configuración para SHIB
-Configuración del activo SHIB/USD.
+BZ Alpha - Configuración para RNDR
+Configuración del activo RNDR/USD.
 """
 
 from datetime import datetime
@@ -10,7 +10,7 @@ from datetime import datetime
 # ============================================================================
 
 # Activo financiero a analizar
-TICKER = 'SHIB-USD'
+TICKER = 'RNDR-USD'
 
 # Rango de fechas para análisis histórico
 FECHA_INICIO = '2017-01-01'

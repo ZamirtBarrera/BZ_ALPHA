@@ -5,6 +5,7 @@ Script para descargar datos históricos de las nuevas criptos agregadas a la est
 
 import os
 import sys
+import time
 from pathlib import Path
 from datetime import datetime
 import pandas as pd
@@ -21,8 +22,9 @@ logger = setup_logging()
 # --- BZ ALPHA: VOLATILITY EDITION ---
 # Nuevos activos cripto que necesitan datos históricos
 NEW_TICKERS = [
-    'SOL-USD', 'BNB-USD', 'ADA-USD', 'AVAX-USD', 
-    'TRX-USD', 'LTC-USD', 'SHIB-USD', 'MATIC-USD', 'NEAR-USD'
+    'FTM-USD',  # Fantom
+    'RNDR-USD', # Render
+    'INJ-USD'   # Injective
 ]
 
 # Configuración de descarga
@@ -31,12 +33,13 @@ FECHA_FIN = datetime.now().strftime('%Y-%m-%d')
 DATA_DIR = 'data'
 
 
-def descargar_ticker(ticker: str) -> bool:
+def descargar_ticker(ticker: str, max_retries: int = 3) -> bool:
     """
-    Descarga datos históricos para un ticker específico.
+    Descarga datos históricos para un ticker específico con retry automático.
     
     Args:
         ticker: Símbolo del activo (ej: 'SOL-USD')
+        max_retries: Número máximo de intentos
     
     Returns:
         True si la descarga fue exitosa, False en caso contrario
@@ -44,54 +47,75 @@ def descargar_ticker(ticker: str) -> bool:
     logger.info(f"[DOWNLOAD] 📡 Descargando datos para {ticker}...")
     logger.info(f"[DOWNLOAD] Rango: {FECHA_INICIO} a {FECHA_FIN}")
     
-    try:
-        # Descargar datos desde yfinance
-        datos = yf.download(
-            ticker, 
-            start=FECHA_INICIO, 
-            end=FECHA_FIN, 
-            progress=False
-        )
-        
-        if datos.empty:
-            logger.error(f"[DOWNLOAD] ❌ No se obtuvieron datos para {ticker}")
-            return False
-        
-        # Procesar MultiIndex si existe (yfinance a veces devuelve MultiIndex)
-        if isinstance(datos.columns, pd.MultiIndex):
-            logger.info(f"[DOWNLOAD] Detectado MultiIndex, aplanando columnas...")
-            datos.columns = datos.columns.get_level_values(0)
-        
-        # Verificar columnas requeridas
-        columnas_requeridas = ['Open', 'High', 'Low', 'Close', 'Volume']
-        columnas_faltantes = [col for col in columnas_requeridas if col not in datos.columns]
-        
-        if columnas_faltantes:
-            logger.error(f"[DOWNLOAD] ❌ Columnas faltantes para {ticker}: {columnas_faltantes}")
-            return False
-        
-        # Limpiar datos: eliminar filas con valores nulos
-        datos_limpios = datos.dropna()
-        
-        if datos_limpios.empty:
-            logger.error(f"[DOWNLOAD] ❌ Datos vacíos después de limpiar nulos para {ticker}")
-            return False
-        
-        # Guardar en CSV
-        ruta_csv = os.path.join(DATA_DIR, f'{ticker}_data.csv')
-        datos_limpios.to_csv(ruta_csv)
-        
-        logger.info(f"[DOWNLOAD] ✅ {ticker} descargado exitosamente")
-        logger.info(f"[DOWNLOAD]    Registros: {len(datos_limpios)}")
-        logger.info(f"[DOWNLOAD]    Período: {datos_limpios.index[0].date()} a {datos_limpios.index[-1].date()}")
-        logger.info(f"[DOWNLOAD]    Guardado en: {ruta_csv}")
-        
-        return True
-        
-    except Exception as e:
-        logger.error(f"[DOWNLOAD] ❌ Error descargando {ticker}: {str(e)}")
-        logger.debug(f"[DOWNLOAD] Traceback:", exc_info=True)
-        return False
+    for intento in range(1, max_retries + 1):
+        try:
+            # Esperar antes de intentar (backoff exponencial)
+            if intento > 1:
+                wait_time = 10 * (2 ** (intento - 2))  # 10s, 20s, 40s...
+                logger.info(f"[DOWNLOAD] ⏳ Intento {intento}/{max_retries}. Esperando {wait_time} segundos...")
+                time.sleep(wait_time)
+            
+            # Descargar datos desde yfinance
+            datos = yf.download(
+                ticker, 
+                start=FECHA_INICIO, 
+                end=FECHA_FIN, 
+                progress=False
+            )
+            
+            if datos.empty:
+                logger.error(f"[DOWNLOAD] ❌ No se obtuvieron datos para {ticker}")
+                return False
+            
+            # Procesar MultiIndex si existe (yfinance a veces devuelve MultiIndex)
+            if isinstance(datos.columns, pd.MultiIndex):
+                logger.info(f"[DOWNLOAD] Detectado MultiIndex, aplanando columnas...")
+                datos.columns = datos.columns.get_level_values(0)
+            
+            # Verificar columnas requeridas
+            columnas_requeridas = ['Open', 'High', 'Low', 'Close', 'Volume']
+            columnas_faltantes = [col for col in columnas_requeridas if col not in datos.columns]
+            
+            if columnas_faltantes:
+                logger.error(f"[DOWNLOAD] ❌ Columnas faltantes para {ticker}: {columnas_faltantes}")
+                return False
+            
+            # Limpiar datos: eliminar filas con valores nulos
+            datos_limpios = datos.dropna()
+            
+            if datos_limpios.empty:
+                logger.error(f"[DOWNLOAD] ❌ Datos vacíos después de limpiar nulos para {ticker}")
+                return False
+            
+            # Guardar en CSV
+            ruta_csv = os.path.join(DATA_DIR, f'{ticker}_data.csv')
+            datos_limpios.to_csv(ruta_csv)
+            
+            logger.info(f"[DOWNLOAD] ✅ {ticker} descargado exitosamente")
+            logger.info(f"[DOWNLOAD]    Registros: {len(datos_limpios)}")
+            logger.info(f"[DOWNLOAD]    Período: {datos_limpios.index[0].date()} a {datos_limpios.index[-1].date()}")
+            logger.info(f"[DOWNLOAD]    Guardado en: {ruta_csv}")
+            
+            return True
+            
+        except Exception as e:
+            error_msg = str(e)
+            logger.warning(f"[DOWNLOAD] ⚠️ Intento {intento}/{max_retries} fallido para {ticker}: {error_msg}")
+            
+            # Si es rate limit y no es el último intento, continuar
+            if "Rate limited" in error_msg or "Too Many Requests" in error_msg:
+                if intento < max_retries:
+                    continue
+                else:
+                    logger.error(f"[DOWNLOAD] ❌ Rate limit persistente después de {max_retries} intentos para {ticker}")
+                    return False
+            else:
+                # Otro tipo de error
+                logger.error(f"[DOWNLOAD] ❌ Error descargando {ticker}: {error_msg}")
+                logger.debug(f"[DOWNLOAD] Traceback:", exc_info=True)
+                return False
+    
+    return False
 
 
 def main():
@@ -122,6 +146,11 @@ def main():
             exitosos.append(ticker)
         else:
             fallidos.append(ticker)
+        
+        # Delay de 15 segundos entre descargas para evitar rate limiting
+        if i < len(NEW_TICKERS):
+            logger.info("[DOWNLOAD] ⏳ Esperando 15 segundos antes de la siguiente descarga...")
+            time.sleep(15)
         
         logger.info("-" * 80)
     

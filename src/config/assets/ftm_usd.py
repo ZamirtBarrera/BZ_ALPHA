@@ -1,6 +1,6 @@
 """
-BZ Alpha - Configuración para UNI
-Configuración del activo UNI/USD.
+BZ Alpha - Configuración para FTM
+Configuración del activo FTM/USD.
 """
 
 from datetime import datetime
@@ -10,7 +10,7 @@ from datetime import datetime
 # ============================================================================
 
 # Activo financiero a analizar
-TICKER = 'UNI-USD'
+TICKER = 'FTM-USD'
 
 # Rango de fechas para análisis histórico
 FECHA_INICIO = '2017-01-01'

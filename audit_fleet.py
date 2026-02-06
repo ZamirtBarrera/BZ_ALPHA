@@ -25,6 +25,9 @@ from src.strategies.btc_swing_v1.feature_engineering import crear_caracteristica
 from src.strategies.btc_swing_v1.model_trainer import predecir_ventana
 from src.strategies.btc_swing_v1.backtester import ejecutar_backtesting
 
+# Importar configuración central
+from src.config.settings import ACTIVE_TICKERS
+
 # Configurar logger
 logger = setup_logging()
 
@@ -50,12 +53,16 @@ def scan_asset_files(assets_dir: Path) -> List[str]:
     """Escanea el directorio de activos y extrae los nombres."""
     asset_files = []
     
-    # Lista esperada de activos para validación (17 activos totales)
+    # --- BZ ALPHA: VOLATILITY EDITION ---
+    # Lista esperada de activos para validación (dinámica desde settings.py)
+    # Convertir tickers al formato de nombres de archivo (minúsculas, guiones a guiones bajos)
+    def ticker_to_filename(ticker: str) -> str:
+        """Convierte un ticker (ej: 'BTC-USD', 'MSTR') al formato de nombre de archivo (ej: 'btc_usd', 'mstr')."""
+        return ticker.lower().replace('-', '_')
+    
+    # Usar ACTIVE_TICKERS (lista maestra dinámica) en lugar de listas hardcodeadas
     ACTIVOS_ESPERADOS = [
-        'aapl', 'amd',
-        'btc_usd', 'coin', 'doge_usd', 'dot_usd', 'eth_usd',
-        'link_usd', 'mara', 'meta', 'mstr', 'nvda',
-        'pltr', 'smci', 'tsla', 'xrp_usd'
+        ticker_to_filename(ticker) for ticker in ACTIVE_TICKERS
     ]
     
     for file_path in assets_dir.glob('*.py'):
