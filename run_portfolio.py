@@ -23,6 +23,8 @@ from dotenv import load_dotenv
 
 from src.core.logger_config import setup_logging
 from src.core.notifications import enviar_mensaje_telegram, verificar_configuracion_telegram
+from src.core.risk_manager import RiskManager
+from src.config.settings import ACTIVE_TICKERS, TIER_1_ASSETS, TIER_2_ASSETS, TIER_3_ASSETS
 from src.live_bot.controller import LiveTradingBot
 
 # Configurar logger
@@ -30,6 +32,9 @@ logger = setup_logging()
 
 # Cargar variables de entorno
 load_dotenv()
+
+# Instancia global de RiskManager para gestión de capital basada en Tiers
+risk_manager = RiskManager()
 
 
 # ============================================================================
@@ -103,10 +108,32 @@ def scan_asset_files(assets_dir: Path) -> List[str]:
     return asset_files
 
 
+def determinar_tier_ticker(ticker: str) -> Optional[str]:
+    """
+    Determina a qué Tier pertenece un ticker.
+    
+    Args:
+        ticker: Ticker del activo (ej: 'SOL-USD', 'TSLA')
+    
+    Returns:
+        String con el tier ('TIER_1', 'TIER_2', 'TIER_3') o None si no está en ningún tier
+    """
+    if ticker in TIER_1_ASSETS:
+        return 'TIER_1'
+    elif ticker in TIER_2_ASSETS:
+        return 'TIER_2'
+    elif ticker in TIER_3_ASSETS:
+        return 'TIER_3'
+    else:
+        return None
+
+
 def ejecutar_trading_activo(asset_name: str, strategy: str = DEFAULT_STRATEGY, 
                            paper: bool = True) -> Dict[str, Any]:
     """
     Ejecuta la lógica de trading para un activo específico.
+    
+    Ahora incluye validación de Tier y cálculo de capital basado en Quality-Weighted Portfolio.
     
     Args:
         asset_name: Nombre del activo (ej: 'btc_usd')
@@ -116,18 +143,62 @@ def ejecutar_trading_activo(asset_name: str, strategy: str = DEFAULT_STRATEGY,
     Returns:
         Diccionario con el resultado de la ejecución
     """
-    logger.info(f"[PORTFOLIO] 🚀 Procesando activo: {asset_name}")
+    # Convertir nombre de activo a ticker
+    ticker = asset_name.upper().replace('_', '-')
+    
+    logger.info(f"[PORTFOLIO] 🚀 Procesando activo: {asset_name} ({ticker})")
     
     resultado = {
         'asset_name': asset_name,
         'exito': False,
         'decision': 'ERROR',
-        'ticker': asset_name.upper().replace('_', '-'),
+        'ticker': ticker,
         'precio_actual': 0,
         'error': None
     }
     
     try:
+        # Validar que el ticker esté en algún Tier
+        tier = determinar_tier_ticker(ticker)
+        if tier is None:
+            skip_msg = f"Ticker '{ticker}' no está en ningún Tier configurado. Saltando..."
+            logger.warning(f"[PORTFOLIO] ⏭️ [SKIP] {skip_msg}")
+            resultado.update({
+                'exito': True,
+                'decision': 'SKIPPED (no en Tier)',
+                'error': skip_msg
+            })
+            return resultado
+        
+        # Obtener información de cuenta para calcular capital asignado
+        try:
+            from src.core.broker_connection import AlpacaConnection
+            alpaca_conn = AlpacaConnection(paper=paper)
+            if alpaca_conn.conectar():
+                info_cuenta = alpaca_conn.obtener_informacion_cuenta()
+                if info_cuenta:
+                    total_equity = float(info_cuenta.get('equity', 0.0))
+                    monto_inversion = risk_manager.calcular_tamano_posicion(ticker, total_equity)
+                    
+                    if monto_inversion <= 0:
+                        skip_msg = f"Capital asignado para '{ticker}' es $0.00 (insuficiente o no en Tier válido). Saltando..."
+                        logger.warning(f"[PORTFOLIO] ⏭️ [SKIP] {skip_msg}")
+                        resultado.update({
+                            'exito': True,
+                            'decision': 'SKIPPED (sin capital)',
+                            'error': skip_msg
+                        })
+                        return resultado
+                    
+                    tier_label = {'TIER_1': 'Elite', 'TIER_2': 'Strong', 'TIER_3': 'Speculative'}.get(tier, tier)
+                    logger.info(f"[PORTFOLIO] 📊 Analizando {ticker} ({tier_label}) | Capital Asignado: ${monto_inversion:,.2f}")
+                else:
+                    logger.warning(f"[PORTFOLIO] ⚠️ No se pudo obtener información de cuenta, continuando sin validación de capital")
+            else:
+                logger.warning(f"[PORTFOLIO] ⚠️ No se pudo conectar a Alpaca, continuando sin validación de capital")
+        except Exception as e:
+            logger.warning(f"[PORTFOLIO] ⚠️ Error obteniendo información de cuenta: {str(e)}, continuando...")
+        
         # Crear instancia del bot
         bot = LiveTradingBot(
             asset_name=asset_name,

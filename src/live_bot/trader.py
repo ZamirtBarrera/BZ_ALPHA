@@ -242,22 +242,24 @@ def gestionar_stop_loss(alpaca: AlpacaConnection, ticker: str, posicion_actual: 
 
 
 def calcular_tamaño_posicion(info_cuenta: Dict[str, Any], precio_actual: float, 
-                            porcentaje_cash: float = 0.95) -> Optional[float]:
+                            ticker: str, porcentaje_cash: float = 0.95) -> Optional[float]:
     """
-    Calcula el tamaño de la posición a comprar usando Smart Scale.
+    Calcula el tamaño de la posición a comprar usando Quality-Weighted Portfolio (Tiers).
     
-    Esta función utiliza el Risk Manager con lógica "Smart Scale" para calcular
-    el monto en USD a invertir por trade, y luego convierte ese monto a cantidad
-    de activo según el precio actual.
+    Esta función utiliza el Risk Manager con lógica de "Quality-Weighted Portfolio" basada en Tiers
+    para calcular el monto en USD a invertir por trade según el Tier del activo, y luego convierte
+    ese monto a cantidad de activo según el precio actual.
     
-    Smart Scale implementa:
-    - Escalado dinámico de slots según equity (3/5/10 activos simultáneos)
+    Quality-Weighted Portfolio implementa:
+    - Asignación de capital por Tier (60% Tier 1, 30% Tier 2, 10% Tier 3)
+    - División del capital del Tier entre todos los activos de ese Tier
     - Buffer de seguridad del 5% (solo invierte 95% del capital)
     - Suelo mínimo de $5.00 USD por operación
     
     Args:
         info_cuenta: Diccionario con información de la cuenta de Alpaca
         precio_actual: Precio actual del activo
+        ticker: Ticker del activo (ej: 'SOL-USD', 'TSLA') - REQUERIDO para determinar Tier
         porcentaje_cash: (DEPRECADO) Este parámetro ya no se usa, se mantiene por compatibilidad
     
     Returns:
@@ -272,15 +274,15 @@ def calcular_tamaño_posicion(info_cuenta: Dict[str, Any], precio_actual: float,
             return None
         
         # ====================================================================
-        # PASO 1: Calcular monto en USD usando Smart Scale
+        # PASO 1: Calcular monto en USD usando Quality-Weighted Portfolio (Tiers)
         # ====================================================================
-        monto_usd = risk_manager.calculate_position_size(total_equity)
+        monto_usd = risk_manager.calcular_tamano_posicion(ticker, total_equity)
         
         # Validar que el monto sea válido (mayor a 0)
         if monto_usd <= 0:
             logger.warning(
-                f"[TRADE] ⚠️ Monto calculado por Smart Scale es $0.00 "
-                f"(probablemente muy pequeño para operar de forma segura)"
+                f"[TRADE] ⚠️ Monto calculado para '{ticker}' es $0.00 "
+                f"(activo no está en un Tier válido o capital insuficiente)"
             )
             return None
         
@@ -298,7 +300,7 @@ def calcular_tamaño_posicion(info_cuenta: Dict[str, Any], precio_actual: float,
             logger.error(f"[TRADE] Monto USD: ${monto_usd:,.2f}, Precio: ${precio_actual:,.2f}")
             return None
         
-        logger.debug(f"[TRADE] Equity: ${total_equity:,.2f} | Monto: ${monto_usd:,.2f} | Cantidad: {cantidad_activo:.8f} | Precio: ${precio_actual:,.2f}")
+        logger.info(f"[TRADE] 📊 {ticker} | Equity: ${total_equity:,.2f} | Monto: ${monto_usd:,.2f} | Cantidad: {cantidad_activo:.8f} | Precio: ${precio_actual:,.2f}")
         
         return cantidad_activo
         
@@ -330,8 +332,8 @@ def ejecutar_compra(alpaca: AlpacaConnection, ticker: str, precio_actual: float,
         logger.info("[TRADE] 🟢 Señal de COMPRA detectada")
         logger.info("[TRADE] Ejecutando orden de compra...")
         
-        # Calcular cantidad a comprar usando Smart Scale (gestión dinámica de capital)
-        cantidad_activo = calcular_tamaño_posicion(info_cuenta, precio_actual)
+        # Calcular cantidad a comprar usando Quality-Weighted Portfolio (Tiers)
+        cantidad_activo = calcular_tamaño_posicion(info_cuenta, precio_actual, ticker)
         
         if cantidad_activo is None or cantidad_activo <= 0:
             logger.error("[TRADE] ❌ No se pudo calcular cantidad válida para compra")

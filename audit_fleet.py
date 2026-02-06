@@ -26,7 +26,13 @@ from src.strategies.btc_swing_v1.model_trainer import predecir_ventana
 from src.strategies.btc_swing_v1.backtester import ejecutar_backtesting
 
 # Importar configuración central
-from src.config.settings import ACTIVE_TICKERS
+from src.config.settings import (
+    ACTIVE_TICKERS,
+    TIER_1_ASSETS,
+    TIER_2_ASSETS,
+    TIER_3_ASSETS,
+    TIER_ALLOCATION
+)
 
 # Configurar logger
 logger = setup_logging()
@@ -365,64 +371,216 @@ def guardar_resumen(df: pd.DataFrame) -> str:
     return csv_path
 
 
+def determinar_tier_ticker(ticker: str) -> Optional[str]:
+    """
+    Determina a qué Tier pertenece un ticker.
+    
+    Args:
+        ticker: Ticker del activo (ej: 'SOL-USD', 'TSLA')
+    
+    Returns:
+        String con el tier ('TIER_1', 'TIER_2', 'TIER_3') o None si no está en ningún tier
+    """
+    if ticker in TIER_1_ASSETS:
+        return 'TIER_1'
+    elif ticker in TIER_2_ASSETS:
+        return 'TIER_2'
+    elif ticker in TIER_3_ASSETS:
+        return 'TIER_3'
+    else:
+        return None
+
+
+def calcular_simulacion_portafolio(df: pd.DataFrame, capital_inicial: float = 10000.0) -> Dict:
+    """
+    Calcula la simulación financiera del portafolio usando la lógica de ponderación por Tiers.
+    
+    Args:
+        df: DataFrame con los resultados de backtesting
+        capital_inicial: Capital inicial para la simulación (default: $10,000)
+    
+    Returns:
+        Diccionario con los resultados de la simulación
+    """
+    # Convertir rendimiento a numérico
+    df['rendimiento_total'] = pd.to_numeric(df['rendimiento_total'], errors='coerce')
+    
+    # Agrupar por Tier
+    resultados_por_tier = {
+        'TIER_1': [],
+        'TIER_2': [],
+        'TIER_3': []
+    }
+    
+    for _, row in df.iterrows():
+        ticker = row['ticker']
+        tier = determinar_tier_ticker(ticker)
+        if tier and pd.notna(row['rendimiento_total']):
+            resultados_por_tier[tier].append({
+                'ticker': ticker,
+                'rendimiento': row['rendimiento_total']
+            })
+    
+    # Obtener cantidad total de activos por Tier (de configuración)
+    cantidad_activos_por_tier = {
+        'TIER_1': len(TIER_1_ASSETS),
+        'TIER_2': len(TIER_2_ASSETS),
+        'TIER_3': len(TIER_3_ASSETS)
+    }
+    
+    # Calcular capital final por Tier
+    capital_final_por_tier = {}
+    rendimiento_promedio_por_tier = {}
+    
+    for tier, activos in resultados_por_tier.items():
+        # Obtener cantidad total de activos en este Tier (de configuración)
+        total_activos_tier = cantidad_activos_por_tier.get(tier, 1)
+        
+        if not activos:
+            capital_final_por_tier[tier] = 0.0
+            rendimiento_promedio_por_tier[tier] = 0.0
+            continue
+        
+        # Calcular rendimiento promedio del Tier (solo de los que tienen resultados)
+        rendimientos = [a['rendimiento'] for a in activos]
+        rendimiento_promedio = sum(rendimientos) / len(rendimientos)
+        rendimiento_promedio_por_tier[tier] = rendimiento_promedio
+        
+        # Calcular capital asignado al Tier (con buffer 95%)
+        allocation_pct = TIER_ALLOCATION.get(tier, 0.0)
+        capital_tier = capital_inicial * allocation_pct * 0.95  # Buffer de seguridad
+        
+        # Dividir entre cantidad TOTAL de activos en el Tier (de configuración)
+        capital_por_activo = capital_tier / total_activos_tier
+        
+        # Calcular capital final: cada activo con resultados genera su rendimiento
+        # Los activos sin resultados mantienen su capital inicial (sin ganancia ni pérdida)
+        capital_final_tier = 0.0
+        
+        # Activos con resultados
+        for activo in activos:
+            capital_final_activo = capital_por_activo * (1 + activo['rendimiento'] / 100)
+            capital_final_tier += capital_final_activo
+        
+        # Activos sin resultados (mantienen capital inicial)
+        activos_sin_resultados = total_activos_tier - len(activos)
+        capital_final_tier += capital_por_activo * activos_sin_resultados
+        
+        capital_final_por_tier[tier] = capital_final_tier
+    
+    # Capital total final
+    capital_total_final = sum(capital_final_por_tier.values())
+    roi_total = ((capital_total_final - capital_inicial) / capital_inicial) * 100
+    
+    return {
+        'capital_inicial': capital_inicial,
+        'capital_final_por_tier': capital_final_por_tier,
+        'rendimiento_promedio_por_tier': rendimiento_promedio_por_tier,
+        'capital_total_final': capital_total_final,
+        'roi_total': roi_total
+    }
+
+
 def imprimir_tabla(df: pd.DataFrame):
-    """Imprime la tabla ordenada por rendimiento."""
+    """Imprime la tabla agrupada por Tiers con simulación financiera."""
     if df.empty:
         print("\n❌ No hay resultados para mostrar")
         return
     
-    # Ordenar por rendimiento (descendente, None al final)
-    df_sorted = df.copy()
-    df_sorted['rendimiento_total'] = pd.to_numeric(df_sorted['rendimiento_total'], errors='coerce')
-    df_sorted = df_sorted.sort_values('rendimiento_total', ascending=False, na_position='last')
+    # Convertir rendimiento a numérico
+    df['rendimiento_total'] = pd.to_numeric(df['rendimiento_total'], errors='coerce')
     
-    print("\n" + "=" * 100)
-    print("📊 REPORTE CONSOLIDADO DE RENDIMIENTO - FLOTA DE MODELOS")
-    print("=" * 100)
+    # Agregar columna de Tier
+    df['tier'] = df['ticker'].apply(determinar_tier_ticker)
+    
+    # Filtrar solo activos que están en algún Tier
+    df_tiers = df[df['tier'].notna()].copy()
+    
+    print("\n" + "=" * 60)
+    print("📊 REPORTE DE FLOTA - GESTIÓN PONDERADA (TIERS)")
+    print("=" * 60)
     print()
     
-    # Formatear para impresión
-    pd.set_option('display.max_columns', None)
-    pd.set_option('display.width', None)
-    pd.set_option('display.max_colwidth', 20)
+    # Definir orden y etiquetas de Tiers
+    tier_info = {
+        'TIER_1': {'label': 'TIER 1 (Elite)', 'assets': TIER_1_ASSETS},
+        'TIER_2': {'label': 'TIER 2 (Strong)', 'assets': TIER_2_ASSETS},
+        'TIER_3': {'label': 'TIER 3 (Speculative)', 'assets': TIER_3_ASSETS}
+    }
     
-    # Seleccionar y formatear columnas
-    columnas_display = ['ticker', 'rendimiento_total', 'win_rate', 'profit_factor', 'max_drawdown']
-    df_display = df_sorted[columnas_display].copy()
+    # Imprimir cada Tier
+    for tier_key, tier_data in tier_info.items():
+        print(f"--- {tier_data['label']} ---")
+        
+        # Filtrar activos de este Tier
+        df_tier = df_tiers[df_tiers['tier'] == tier_key].copy()
+        
+        if df_tier.empty:
+            print("  (Sin resultados)")
+            print()
+            continue
+        
+        # Ordenar por rendimiento descendente
+        df_tier = df_tier.sort_values('rendimiento_total', ascending=False, na_position='last')
+        
+        # Imprimir encabezado
+        print(f"{'Activo':<12} | {'Rendimiento':<12} | {'PF':<8}")
+        print("-" * 40)
+        
+        # Imprimir cada activo
+        for _, row in df_tier.iterrows():
+            ticker = row['ticker']
+            rendimiento = row['rendimiento_total']
+            profit_factor = row['profit_factor']
+            
+            # Formatear rendimiento
+            if pd.notna(rendimiento):
+                rendimiento_str = f"+{rendimiento:.1f}%" if rendimiento >= 0 else f"{rendimiento:.1f}%"
+            else:
+                rendimiento_str = "N/A"
+            
+            # Formatear profit factor
+            if pd.notna(profit_factor):
+                pf_str = f"{profit_factor:.2f}"
+            else:
+                pf_str = "N/A"
+            
+            print(f"{ticker:<12} | {rendimiento_str:<12} | {pf_str:<8}")
+        
+        print()
     
-    # Formatear valores
-    df_display['rendimiento_total'] = df_display['rendimiento_total'].apply(
-        lambda x: f"{x:.2f}%" if pd.notna(x) else "N/A"
-    )
-    df_display['win_rate'] = df_display['win_rate'].apply(
-        lambda x: f"{x:.2f}%" if pd.notna(x) else "N/A"
-    )
-    df_display['profit_factor'] = df_display['profit_factor'].apply(
-        lambda x: f"{x:.2f}" if pd.notna(x) else "N/A"
-    )
-    df_display['max_drawdown'] = df_display['max_drawdown'].apply(
-        lambda x: f"{x:.2f}%" if pd.notna(x) else "N/A"
-    )
+    # Calcular y mostrar simulación financiera
+    print("=" * 60)
+    print("💰 SIMULACIÓN DE PORTAFOLIO ($10k Inicial)")
     
-    # Renombrar columnas para mejor visualización
-    df_display.columns = ['Ticker', 'Rendimiento %', 'Win Rate %', 'Profit Factor', 'Max Drawdown %']
+    simulacion = calcular_simulacion_portafolio(df, capital_inicial=10000.0)
     
-    print(df_display.to_string(index=False))
-    print()
+    for tier_key in ['TIER_1', 'TIER_2', 'TIER_3']:
+        capital_final = simulacion['capital_final_por_tier'].get(tier_key, 0.0)
+        rendimiento_prom = simulacion['rendimiento_promedio_por_tier'].get(tier_key, 0.0)
+        tier_label = tier_info[tier_key]['label'].split('(')[0].strip()
+        print(f"  Capital Final {tier_label}: ${capital_final:,.2f} (Rend. Prom: {rendimiento_prom:+.2f}%)")
     
-    # Estadísticas resumen
-    rendimientos_validos = df_sorted['rendimiento_total'].dropna()
+    print("-" * 60)
+    capital_total = simulacion['capital_total_final']
+    roi_total = simulacion['roi_total']
+    print(f"🚀 CAPITAL TOTAL: ${capital_total:,.2f}  (ROI: {roi_total:+.2f}%)")
+    print("=" * 60)
+    
+    # Estadísticas adicionales
+    rendimientos_validos = df['rendimiento_total'].dropna()
     if len(rendimientos_validos) > 0:
-        print("=" * 100)
+        print()
+        print("=" * 60)
         print("📈 ESTADÍSTICAS RESUMEN")
-        print("=" * 100)
+        print("=" * 60)
         print(f"Total de activos procesados: {len(df)}")
         print(f"Activos con resultados válidos: {len(rendimientos_validos)}")
         print(f"Mejor rendimiento: {rendimientos_validos.max():.2f}%")
         print(f"Peor rendimiento: {rendimientos_validos.min():.2f}%")
         print(f"Rendimiento promedio: {rendimientos_validos.mean():.2f}%")
         print(f"Rendimiento mediano: {rendimientos_validos.median():.2f}%")
-        print("=" * 100)
+        print("=" * 60)
 
 
 def main():

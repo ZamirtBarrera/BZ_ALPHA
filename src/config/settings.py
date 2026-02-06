@@ -15,5 +15,31 @@ CRYPTO_ARMY_15 = [
     'TRX-USD', 'LTC-USD', 'INJ-USD', 'MATIC-USD', 'NEAR-USD'
 ]
 
-# Lista Maestra para iteraciones
-ACTIVE_TICKERS = CRYPTO_ARMY_15 + STOCKS_CRAZY_5
+# ==============================================================================
+# CONFIGURACIÓN DE GESTIÓN DE PORTAFOLIO (QUALITY-WEIGHTED)
+# ==============================================================================
+
+# Definición de Tiers (Basado en Profit Factor y Rendimiento Histórico)
+TIER_1_ASSETS = [
+    'SOL-USD', 'FTM-USD', 'RNDR-USD', 'MATIC-USD', 'BNB-USD'
+]
+
+TIER_2_ASSETS = [
+    'TSLA', 'INJ-USD', 'DOGE-USD', 'BTC-USD', 'NVDA'
+]
+
+TIER_3_ASSETS = [
+    'MARA', 'MSTR', 'LTC-USD', 'NEAR-USD', 'AVAX-USD'
+]
+
+# Consolidado de todos los activos activos (sin duplicados)
+# Prioriza la lista de Tiers sobre las listas antiguas
+ACTIVE_TICKERS = list(dict.fromkeys(TIER_1_ASSETS + TIER_2_ASSETS + TIER_3_ASSETS))
+
+# Asignación de Capital por Tier (Porcentaje del Total Equity)
+# Ejemplo: Tier 1 se lleva el 60% del capital total disponible.
+TIER_ALLOCATION = {
+    'TIER_1': 0.60,
+    'TIER_2': 0.30,
+    'TIER_3': 0.10
+}
