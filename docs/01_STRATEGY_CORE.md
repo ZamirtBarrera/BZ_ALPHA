@@ -2,7 +2,7 @@
 ## Documento Unificado de la Estrategia
 
 **Versión:** 1.0  
-**Fecha:** 2025-01-14  
+**Fecha:** 2026-02-05  
 **Autor:** Lead Quant Researcher  
 **Fuente de Verdad:** Código validado contra `feature_engineering.py`, `model_trainer.py`, `risk_manager.py`, `backtester.py`
 

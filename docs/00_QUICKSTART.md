@@ -2,7 +2,7 @@
 ## Guía Rápida de Inicio
 
 **Versión:** 1.0  
-**Fecha:** 2025-01-14  
+**Fecha:** 2026-02-05  
 **Propósito:** Guía rápida para operar el sistema
 
 ---

@@ -2,7 +2,7 @@
 ## Manual Técnico de Arquitectura del Sistema
 
 **Versión:** 1.0  
-**Fecha:** 2025-01-14  
+**Fecha:** 2026-02-05  
 **Autor:** Senior Software Architect  
 **Propósito:** Documentación técnica para mantenimiento y operación del software
 

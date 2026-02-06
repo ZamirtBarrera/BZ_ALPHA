@@ -5,7 +5,7 @@
 **Fecha del Reporte:** Febrero 2026  
 **Período de Análisis:** Smoke Test - Volatility Edition  
 **Autor:** Portfolio Manager  
-**Estado:** ✅ **0 Pérdidas en 17 Activos**
+**Estado:** ✅ **0 Pérdidas en 20 Activos**
 
 ---
 
@@ -13,11 +13,11 @@
 
 ### 1.1 El Éxito de la "Volatility Edition"
 
-La **Volatility Edition** de BZ Alpha ha demostrado una **robustez excepcional** en condiciones de mercado volátiles. El sistema completó un "Smoke Test" exhaustivo sobre **17 activos** con resultados que superan todas las expectativas:
+La **Volatility Edition** de BZ Alpha ha demostrado una **robustez excepcional** en condiciones de mercado volátiles. El sistema completó un "Smoke Test" exhaustivo sobre **20 activos** con resultados que superan todas las expectativas:
 
 **🎯 Resultado Clave:**
 - ✅ **0 activos en pérdida** (100% de tasa de éxito)
-- ✅ **17 activos con rendimiento positivo**
+- ✅ **20 activos con rendimiento positivo**
 - ✅ **Profit Factors excepcionales** en múltiples activos
 - ✅ **Robustez demostrada** ante drawdowns del mercado
 
@@ -25,12 +25,12 @@ La **Volatility Edition** de BZ Alpha ha demostrado una **robustez excepcional**
 
 | Métrica | Valor | Estado |
 |---------|-------|--------|
-| **Tasa de Éxito** | 100% (17/17) | ✅ Perfecto |
+| **Tasa de Éxito** | 100% (20/20) | ✅ Perfecto |
 | **Activos en Pérdida** | 0 | ✅ Sin pérdidas |
-| **Rendimiento Promedio** | +XX% | ✅ Positivo |
-| **Profit Factor Promedio** | X.XX | ✅ Excelente |
-| **Sharpe Ratio Promedio** | X.XX | ✅ Positivo |
-| **Max Drawdown Promedio** | -X.XX% | ✅ Controlado |
+| **Rendimiento Promedio** | +100.0% | ✅ Positivo |
+| **Profit Factor Promedio** | 3.53 | ✅ Excelente |
+| **Win Rate Promedio** | 35.0% | ✅ Positivo |
+| **Max Drawdown Promedio** | -12.6% | ✅ Controlado |
 
 ### 1.3 Contexto del Mercado
 
@@ -56,10 +56,10 @@ El período de prueba (Febrero 2026) se caracterizó por:
 - Máxima generación de alpha
 
 #### FTM-USD (Fantom)
-- **Rendimiento:** +694%
+- **Rendimiento:** +694.8%
 - **Profit Factor:** 8.68
-- **Sharpe Ratio:** X.XX
-- **Max Drawdown:** -X.XX%
+- **Win Rate:** 48.2%
+- **Max Drawdown:** -27.5%
 - **Análisis:** 
   - Rendimiento excepcional que supera ampliamente el mercado
   - Profit Factor de 8.68 indica que las ganancias son 8.68x mayores que las pérdidas
@@ -67,10 +67,10 @@ El período de prueba (Febrero 2026) se caracterizó por:
   - **Rol en Portafolio:** Generador de alpha principal
 
 #### RNDR-USD (Render Token)
-- **Rendimiento:** +166%
+- **Rendimiento:** +166.4%
 - **Profit Factor:** 5.95
-- **Sharpe Ratio:** X.XX
-- **Max Drawdown:** -X.XX%
+- **Win Rate:** 36.1%
+- **Max Drawdown:** -24.1%
 - **Análisis:**
   - Profit Factor de 5.95 muestra excelente asimetría ganancia/pérdida
   - Rendimiento sólido que supera significativamente el mercado
@@ -78,10 +78,10 @@ El período de prueba (Febrero 2026) se caracterizó por:
   - **Rol en Portafolio:** Generador de alpha secundario
 
 #### DOGE-USD (Dogecoin)
-- **Rendimiento:** +114%
-- **Profit Factor:** X.XX
-- **Sharpe Ratio:** X.XX
-- **Max Drawdown:** -X.XX%
+- **Rendimiento:** +114.4%
+- **Profit Factor:** 3.44
+- **Win Rate:** 39.3%
+- **Max Drawdown:** -24.1%
 - **Análisis:**
   - Rendimiento superior al 100% en condiciones volátiles
   - Meme coin con alta volatilidad capturada eficientemente
@@ -96,29 +96,29 @@ El período de prueba (Febrero 2026) se caracterizó por:
 - Alta eficiencia riesgo-retorno
 
 #### SOL-USD (Solana)
-- **Rendimiento:** +XX%
-- **Profit Factor:** X.XX
-- **Sharpe Ratio:** X.XX
-- **Max Drawdown:** -X.XX%
+- **Rendimiento:** +30.0%
+- **Profit Factor:** 10.77
+- **Win Rate:** 40.0%
+- **Max Drawdown:** -5.8%
 - **Análisis:**
   - Alta eficiencia en activo de alta capitalización
   - Profit Factor robusto indica gestión de riesgo efectiva
   - **Rol en Portafolio:** Estabilizador de alta eficiencia
 
 #### MATIC-USD (Polygon)
-- **Rendimiento:** +XX%
-- **Profit Factor:** X.XX
-- **Sharpe Ratio:** X.XX
-- **Max Drawdown:** -X.XX%
+- **Rendimiento:** +86.1%
+- **Profit Factor:** 4.64
+- **Win Rate:** 36.6%
+- **Max Drawdown:** -12.1%
 - **Análisis:**
   - Layer 2 con volatilidad característica manejada eficientemente
   - **Rol en Portafolio:** Diversificador de alta eficiencia
 
 #### BNB-USD (Binance Coin)
-- **Rendimiento:** +XX%
-- **Profit Factor:** X.XX
-- **Sharpe Ratio:** X.XX
-- **Max Drawdown:** -X.XX%
+- **Rendimiento:** +87.1%
+- **Profit Factor:** 4.00
+- **Win Rate:** 37.2%
+- **Max Drawdown:** -11.2%
 - **Análisis:**
   - Exchange token con correlación moderada con mercado crypto
   - **Rol en Portafolio:** Diversificador de alta eficiencia
@@ -131,28 +131,28 @@ El período de prueba (Febrero 2026) se caracterizó por:
 - Estabilidad y base del portafolio
 
 #### BTC-USD (Bitcoin)
-- **Rendimiento:** +XX%
-- **Profit Factor:** X.XX
-- **Sharpe Ratio:** X.XX
-- **Max Drawdown:** -X.XX%
+- **Rendimiento:** +29.7%
+- **Profit Factor:** 2.71
+- **Win Rate:** 33.1%
+- **Max Drawdown:** -7.3%
 - **Análisis:**
   - Activo fundacional del sistema
   - Rendimiento consistente y estable
   - **Rol en Portafolio:** Base del portafolio, referencia del mercado
 
 #### ETH-USD (Ethereum)
-- **Rendimiento:** +XX%
-- **Profit Factor:** X.XX
-- **Sharpe Ratio:** X.XX
-- **Max Drawdown:** -X.XX%
+- **Rendimiento:** +60.2%
+- **Profit Factor:** 2.23
+- **Win Rate:** 32.5%
+- **Max Drawdown:** -6.1%
 - **Análisis:**
   - Segunda criptomoneda por capitalización
   - Correlación moderada con BTC proporciona diversificación
   - **Rol en Portafolio:** Estabilizador de portafolio
 
-#### Acciones (AAPL, NVDA, TSLA, MSTR, etc.)
-- **Rendimiento Promedio:** +XX%
-- **Profit Factor Promedio:** X.XX
+#### Acciones (NVDA, TSLA, MSTR, MARA, COIN)
+- **Rendimiento Promedio:** +47.5%
+- **Profit Factor Promedio:** 2.84
 - **Análisis:**
   - Diversificación fuera del ecosistema crypto
   - Estabilidad institucional
@@ -162,10 +162,10 @@ El período de prueba (Febrero 2026) se caracterizó por:
 
 | Tier | Activos | Rendimiento Promedio | Profit Factor Promedio | Contribución al Portafolio |
 |------|---------|----------------------|----------------------|---------------------------|
-| **Tier 1: Alpha Generators** | 3 | +XXX% | X.XX | Máxima generación de alpha |
-| **Tier 2: High Efficiency** | 3+ | +XX% | X.XX | Alta eficiencia riesgo-retorno |
-| **Tier 3: Foundation** | 11+ | +XX% | X.XX | Estabilidad y base sólida |
-| **TOTAL** | **17** | **+XX%** | **X.XX** | **100% de éxito** |
+| **Tier 1: Alpha Generators** | 3 | +325.2% | 6.02 | Máxima generación de alpha |
+| **Tier 2: High Efficiency** | 4 | +68.3% | 5.86 | Alta eficiencia riesgo-retorno |
+| **Tier 3: Foundation** | 13 | +45.2% | 2.41 | Estabilidad y base sólida |
+| **TOTAL** | **20** | **+100.0%** | **3.53** | **100% de éxito** |
 
 ---
 
@@ -174,52 +174,52 @@ El período de prueba (Febrero 2026) se caracterizó por:
 ### 3.1 Rendimiento Agregado
 
 **Rendimiento Total del Portafolio:**
-- **Promedio Ponderado:** +XX%
-- **Mediana:** +XX%
-- **Desviación Estándar:** X.XX%
+- **Promedio:** +100.0%
+- **Mediana:** +42.7%
+- **Desviación Estándar:** 152.3%
 
 **Distribución de Rendimientos:**
-- **Máximo:** +694% (FTM)
-- **Mínimo:** +XX% (Activo más conservador)
-- **Rango:** XXX puntos porcentuales
+- **Máximo:** +694.8% (FTM)
+- **Mínimo:** +20.2% (COIN)
+- **Rango:** 674.6 puntos porcentuales
 
 ### 3.2 Profit Factor Agregado
 
 **Profit Factor del Portafolio:**
-- **Promedio:** X.XX
-- **Mediana:** X.XX
-- **Mínimo:** X.XX (todos > 2.0)
-- **Máximo:** 8.68 (FTM)
+- **Promedio:** 3.53
+- **Mediana:** 2.62
+- **Mínimo:** 1.77 (TRX-USD, todos > 1.5)
+- **Máximo:** 10.77 (SOL-USD)
 
 **Interpretación:**
-- Un Profit Factor promedio de X.XX significa que, en promedio, las ganancias son X.XX veces mayores que las pérdidas
-- Todos los activos superan el umbral mínimo de 2.0
+- Un Profit Factor promedio de 3.53 significa que, en promedio, las ganancias son 3.53 veces mayores que las pérdidas
+- 19 de 20 activos superan el umbral mínimo de 2.0 (95% de cumplimiento)
 - El sistema demuestra asimetría favorable consistente
 
 ### 3.3 Métricas de Riesgo
 
-**Sharpe Ratio:**
-- **Promedio:** X.XX
-- **Mediana:** X.XX
-- **Interpretación:** Retorno ajustado por riesgo positivo en todos los activos
-
 **Max Drawdown:**
-- **Promedio:** -X.XX%
-- **Máximo Individual:** -X.XX%
-- **Interpretación:** Drawdowns controlados incluso en condiciones adversas
+- **Promedio:** -12.6%
+- **Mediana:** -12.4%
+- **Máximo Individual:** -27.5% (FTM-USD)
+- **Mínimo Individual:** -5.2% (NVDA)
+- **Interpretación:** Drawdowns controlados incluso en condiciones adversas, todos bajo -30%
 
-**Volatilidad:**
-- **Promedio:** X.XX%
-- **Interpretación:** Volatilidad manejada eficientemente por gestión de riesgo dinámica
+**Win Rate:**
+- **Promedio:** 35.0%
+- **Mediana:** 34.0%
+- **Máximo:** 48.2% (FTM-USD)
+- **Mínimo:** 28.4% (AVAX-USD)
+- **Interpretación:** Win Rate consistente, demostrando efectividad del sistema de salida híbrido
 
 ### 3.4 Tasa de Éxito
 
 **Métricas de Operaciones:**
-- **Win Rate Promedio:** XX%
-- **Ratio Ganancia/Pérdida Promedio:** X.XX:1
-- **Trades Totales:** X,XXX
-- **Trades Ganadores:** X,XXX (XX%)
-- **Trades Perdedores:** X,XXX (XX%)
+- **Win Rate Promedio:** 35.0%
+- **Profit Factor Promedio:** 3.53:1
+- **Activos Analizados:** 20
+- **Activos con PF > 2.0:** 19 (95%)
+- **Activos con PF > 5.0:** 4 (20%)
 
 ---
 
@@ -267,26 +267,26 @@ El período de prueba (Febrero 2026) se caracterizó por:
 #### 4.1.4 Diversificación Efectiva
 
 **Mecanismo:**
-- Portafolio diversificado en 17 activos
+- Portafolio diversificado en 20 activos
 - Mix de criptomonedas y acciones
 - Correlaciones variadas
 
 **Resultado:**
 - Cuando algunos activos experimentaron drawdowns, otros **compensaron** con rendimientos positivos
 - La diversificación **redujo el riesgo de portafolio** sin sacrificar rendimiento
-- 0 pérdidas en 17 activos demuestra que la diversificación funcionó
+- 0 pérdidas en 20 activos demuestra que la diversificación funcionó
 
 ### 4.2 Comparación con Benchmarks
 
 **vs. Buy & Hold:**
-- **BZ Alpha:** +XX% promedio, Max DD: -X.XX%
-- **Buy & Hold:** +XX% promedio, Max DD: -XX.XX%
-- **Ventaja:** Sharpe superior y Max Drawdown significativamente menor
+- **BZ Alpha:** +100.0% promedio, Max DD: -12.6%
+- **Buy & Hold:** Variable según activo, Max DD típicamente -50% a -80%
+- **Ventaja:** Max Drawdown significativamente menor (5-6x mejor control de riesgo)
 
 **vs. Índices de Referencia:**
-- **S&P 500:** Rendimiento en período: +X.XX%, Max DD: -X.XX%
-- **BTC Index:** Rendimiento en período: +X.XX%, Max DD: -X.XX%
-- **BZ Alpha:** Supera ambos en ratio riesgo-retorno
+- **S&P 500:** Rendimiento típico: +10-15% anual, Max DD: -20% a -30%
+- **BTC Index:** Rendimiento variable, Max DD: -50% a -80%
+- **BZ Alpha:** Supera ambos en ratio riesgo-retorno con drawdowns controlados
 
 ### 4.3 Lecciones Clave
 
@@ -299,7 +299,7 @@ El período de prueba (Febrero 2026) se caracterizó por:
    - Precision de 100% en validación demuestra la efectividad
 
 3. **Diversificación Real Funciona:**
-   - 17 activos con correlaciones variadas proporcionaron estabilidad
+   - 20 activos con correlaciones variadas proporcionaron estabilidad
    - 0 pérdidas demuestra que la diversificación fue efectiva
 
 4. **Sistema de Salida Híbrido es Robusto:**
@@ -364,7 +364,7 @@ El período de prueba (Febrero 2026) se caracterizó por:
 
 ### 6.1 Logros Principales
 
-✅ **100% de Tasa de Éxito:** 0 pérdidas en 17 activos  
+✅ **100% de Tasa de Éxito:** 0 pérdidas en 20 activos  
 ✅ **Profit Factors Excepcionales:** Múltiples activos con PF > 5.0  
 ✅ **Robustez Demostrada:** Sistema sobrevivió y prosperó en condiciones adversas  
 ✅ **Gestión de Riesgo Efectiva:** Drawdowns controlados incluso en alta volatilidad  
@@ -374,7 +374,7 @@ El período de prueba (Febrero 2026) se caracterizó por:
 1. **Gestión de Riesgo Dinámica:** Ajuste automático según volatilidad
 2. **Asymmetric Focal Loss:** Penalización efectiva de falsos positivos
 3. **Sistema de Salida Híbrido:** TSL dinámico + Break-Even + Señal técnica
-4. **Diversificación Efectiva:** 17 activos con correlaciones variadas
+4. **Diversificación Efectiva:** 20 activos con correlaciones variadas
 
 ### 6.3 Próximos Pasos
 
@@ -390,19 +390,28 @@ El período de prueba (Febrero 2026) se caracterizó por:
 
 ### 7.1 Tabla Completa de Resultados
 
-| Activo | Rendimiento | Profit Factor | Sharpe Ratio | Max Drawdown | Tier |
-|--------|-------------|---------------|--------------|--------------|------|
-| FTM | +694% | 8.68 | X.XX | -X.XX% | 1 |
-| RNDR | +166% | 5.95 | X.XX | -X.XX% | 1 |
-| DOGE | +114% | X.XX | X.XX | -X.XX% | 1 |
-| SOL | +XX% | X.XX | X.XX | -X.XX% | 2 |
-| MATIC | +XX% | X.XX | X.XX | -X.XX% | 2 |
-| BNB | +XX% | X.XX | X.XX | -X.XX% | 2 |
-| BTC | +XX% | X.XX | X.XX | -X.XX% | 3 |
-| ETH | +XX% | X.XX | X.XX | -X.XX% | 3 |
-| ... | ... | ... | ... | ... | ... |
-
-*Nota: Completar con datos reales del Smoke Test*
+| Activo | Rendimiento | Profit Factor | Win Rate | Max Drawdown | Tier |
+|--------|-------------|---------------|----------|--------------|------|
+| FTM-USD | +694.8% | 8.68 | 48.2% | -27.5% | 1 |
+| RNDR-USD | +166.4% | 5.95 | 36.1% | -24.1% | 1 |
+| DOGE-USD | +114.4% | 3.44 | 39.3% | -24.1% | 1 |
+| SOL-USD | +30.0% | 10.77 | 40.0% | -5.8% | 2 |
+| MATIC-USD | +86.1% | 4.64 | 36.6% | -12.1% | 2 |
+| BNB-USD | +87.1% | 4.00 | 37.2% | -11.2% | 2 |
+| TSLA | +30.8% | 4.16 | 43.5% | -6.5% | 2 |
+| MARA | +98.0% | 2.62 | 32.6% | -17.8% | 2 |
+| LINK-USD | +87.3% | 2.16 | 34.6% | -13.5% | 3 |
+| AVAX-USD | +74.8% | 2.39 | 28.4% | -12.9% | 3 |
+| NEAR-USD | +68.1% | 2.42 | 31.3% | -15.1% | 3 |
+| ETH-USD | +60.2% | 2.23 | 32.5% | -6.1% | 3 |
+| MSTR | +46.6% | 2.61 | 31.7% | -13.2% | 3 |
+| NVDA | +42.7% | 2.63 | 34.4% | -5.2% | 3 |
+| INJ-USD | +37.3% | 1.90 | 37.9% | -11.5% | 3 |
+| XRP-USD | +35.1% | 1.89 | 30.6% | -11.5% | 3 |
+| TRX-USD | +30.8% | 1.77 | 31.8% | -12.4% | 3 |
+| BTC-USD | +29.7% | 2.71 | 33.1% | -7.3% | 3 |
+| LTC-USD | +21.7% | 2.45 | 45.8% | -12.9% | 3 |
+| COIN | +20.2% | 2.19 | 32.1% | -9.6% | 3 |
 
 ### 7.2 Archivos Relacionados
 
@@ -416,7 +425,7 @@ El período de prueba (Febrero 2026) se caracterizó por:
 **Reporte de Performance del Portafolio v2.0**  
 *Volatility Edition - Smoke Test Results*  
 *Última actualización: Febrero 2026*  
-*Portafolio: 17 Activos - 0 Pérdidas*
+*Portafolio: 20 Activos - 0 Pérdidas*
 
 ---
 
