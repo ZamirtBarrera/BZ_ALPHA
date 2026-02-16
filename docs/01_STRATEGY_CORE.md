@@ -1,10 +1,10 @@
 # 📊 BZ Alpha - Core Strategy Documentation
 ## Documento Unificado de la Estrategia
 
-**Versión:** 1.0  
-**Fecha:** 2026-02-05  
+**Versión:** 2.0 (Tiered Portfolio Edition)  
+**Fecha:** 2026-02-16  
 **Autor:** Lead Quant Researcher  
-**Fuente de Verdad:** Código validado contra `feature_engineering.py`, `model_trainer.py`, `risk_manager.py`, `backtester.py`
+**Fuente de Verdad:** Código validado contra `feature_engineering.py`, `model_trainer.py`, `risk_manager.py`, `backtester.py`, `run_portfolio.py`
 
 ---
 
@@ -12,12 +12,13 @@
 
 ### 1.1 Enfoque General
 
-**BZ Alpha** es una estrategia de **Swing Trading con Machine Learning** diseñada para operar en criptomonedas y activos de alta volatilidad. La estrategia combina:
+**BZ Alpha** es una estrategia de **Swing Trading con Machine Learning** diseñada para operar en criptomonedas y acciones. La estrategia combina:
 
-- **Machine Learning (XGBoost)**: Modelo de clasificación ternaria que predice movimientos de precio
-- **Análisis Técnico**: ~35 indicadores técnicos para capturar múltiples dimensiones del mercado
-- **Gestión de Riesgo Dinámica**: Ajuste automático del tamaño de posición según volatilidad (ATR)
-- **Sistema de Salida Híbrido**: Trailing Stop Loss dinámico + Break-Even automático
+- **Motor de IA (XGBoost)**: Clasificación ternaria (Compra / Venta / Hold) para predicción de movimientos
+- **Análisis Técnico**: ~50 indicadores técnicos (RSI, MACD, Ichimoku, Bollinger, ADX, etc.) con selección de las mejores 20 (RFE)
+- **Portafolio Ponderado por Calidad (Tiered Weighted Portfolio)**: Asignación de capital por Tiers (60% / 30% / 10%) según calidad y volatilidad histórica del activo
+- **Gestión de Riesgo Dinámica**: Trailing Stop Loss, filtro ADX > 25, sincronización estricta con el broker (Alpaca)
+- **Broker**: Alpaca Markets (actualmente Paper Trading)
 
 ### 1.2 Principios Fundamentales
 
@@ -30,9 +31,9 @@
 
 ## 2. Ingeniería de Características
 
-### 2.1 Arquitectura: Feature Explosion + RFE
+### 2.1 Arquitectura: Feature Engineering + RFE
 
-El sistema genera **aproximadamente 35 características técnicas** organizadas en 4 categorías. Luego, **Recursive Feature Elimination (RFE)** selecciona las mejores 20 características para el modelo.
+El sistema genera **aproximadamente 50 indicadores técnicos** (RSI, MACD, Ichimoku, Bollinger, ADX, etc.) organizados en categorías. **Recursive Feature Elimination (RFE)** selecciona las **mejores 20 features** para el modelo, reduciendo ruido y sobreajuste.
 
 **Archivo fuente:** `src/strategies/btc_swing_v1/feature_engineering.py`
 
@@ -138,7 +139,7 @@ Target = (Close[t+1] > Close[t]).astype(int)
 
 ### 3.2 Selección de Características (RFE)
 
-Antes del entrenamiento, se aplica **Recursive Feature Elimination (RFE)** para seleccionar las mejores 20 características de las ~35 generadas.
+Antes del entrenamiento, se aplica **Recursive Feature Elimination (RFE)** para seleccionar las mejores 20 características de las ~50 generadas.
 
 **Proceso:**
 1. Se entrena un modelo XGBoost ligero (50 árboles, profundidad 4) para evaluación
@@ -242,6 +243,16 @@ if clase == 0:  # Neutral
 else:  # Long o Short
     peso = peso_base * 1.5
 ```
+
+### 3.7 Metodología de Entrenamiento (ML Pipeline)
+
+- **Validación:** **Walk-Forward Analysis (WFA)** estricto. No se usa Cross-Validation simple para evitar look-ahead bias.
+- **Ventanas WFA:**
+  - **Train Window:** 500 velas  
+  - **Test Window:** 100 velas  
+  - **Step:** 10 velas  
+- **Optimización:** **Optuna** para búsqueda de hiperparámetros. Trials por activo: 50 (ajustable).
+- **Feature Engineering:** Generación de ~50 indicadores técnicos y RFE para seleccionar las mejores 20 features y evitar ruido.
 
 ---
 
@@ -402,72 +413,43 @@ El sistema registra la razón de salida para análisis:
 
 ## 5. Gestión de Capital
 
-### 5.1 Sistema: Smart Scale (Survival Mode)
+### 5.1 Sistema: Tiered Weighted Portfolio (Estrategia de Portafolio Ponderado por Calidad)
 
-**Archivo fuente:** `src/core/risk_manager.py`
+**Versión:** v2.0 — Ya no se opera con capital igualitario. El sistema ha migrado a una **Estrategia de Portafolio Ponderado por Calidad** (Tiered Weighted Portfolio) para maximizar ROI y reducir riesgo.
 
-El sistema implementa **Smart Scale**, un sistema de gestión de capital adaptativo que ajusta el tamaño de posición según el equity disponible.
+**Archivos fuente:** `src/config/settings.py`, `run_portfolio.py`
 
-#### 5.1.1 Determinación de Slots
+#### 5.1.1 Lógica de Asignación
 
-El sistema determina el número de **slots** (activos simultáneos) según el equity:
+- **Criterio:** Asignación de capital según **calidad** y **volatilidad histórica** del activo.
+- **Activos fuera de las listas de Tiers** (ej. XRP, TRX) se **filtran automáticamente** y no se operan.
 
-| Equity | Slots | Descripción |
-|--------|-------|-------------|
-| < $500 | 3 | Micro cuenta |
-| $500 - $2,000 | 5 | Cuenta pequeña |
-| ≥ $2,000 | 10 | Cuenta estándar |
+#### 5.1.2 Distribución del Capital por Tier
 
-**Umbrales:**
-```python
-UMBRAL_MICRO = 500.0      # < $500 → 3 slots
-UMBRAL_PEQUENO = 2000.0   # $500 - $2,000 → 5 slots
-# ≥ $2,000 → 10 slots
-```
+| Tier | Nombre | % del Capital | Descripción |
+|------|--------|----------------|-------------|
+| **TIER 1** | Elite | **60%** | Alta convicción |
+| **TIER 2** | Strong | **30%** | Blue chips y fuertes |
+| **TIER 3** | Speculative | **10%** | Alto riesgo/recompensa |
 
-#### 5.1.2 Cálculo del Tamaño de Posición
+#### 5.1.3 Activos Actuales por Tier
 
-**Fórmula:**
-```python
-# Paso 1: Determinar slots según equity
-slots = determinar_slots(equity)
+**TIER 1 (Elite — 60% del capital):**
+- FTM-USD, RNDR-USD, BNB-USD, MATIC-USD, SOL-USD
 
-# Paso 2: Aplicar buffer de seguridad (95%)
-capital_invertible = equity * 0.95
+**TIER 2 (Strong — 30% del capital):**
+- DOGE-USD, NVDA, INJ-USD, TSLA, BTC-USD
 
-# Paso 3: Calcular monto por trade
-monto_por_trade = capital_invertible / slots
+**TIER 3 (Speculative — 10% del capital):**
+- MARA, AVAX-USD, NEAR-USD, MSTR, LTC-USD
 
-# Paso 4: Validar suelo mínimo ($5.00)
-if monto_por_trade < 5.00:
-    return 0.0  # No operar
-```
+**Activos ignorados:** Cualquier activo no incluido en las listas anteriores (ej. XRP-USD, TRX-USD) es filtrado automáticamente por `run_portfolio.py` y no recibe asignación ni órdenes.
 
-**Parámetros:**
-- **Buffer de seguridad:** `95%` (solo invierte 95% del capital)
-- **Suelo mínimo:** `$5.00 USD` por operación
+#### 5.1.4 Cálculo del Tamaño de Posición por Tier
 
-#### 5.1.3 Ejemplo de Cálculo
+El capital asignado a cada activo se deriva del porcentaje del Tier correspondiente sobre el capital total invertible (tras buffer de seguridad). El **risk_manager** y las reglas de salida (TSL, ADX, sincronización con Alpaca) se aplican sobre esas posiciones.
 
-**Escenario 1: Cuenta Micro ($400)**
-```
-Equity: $400
-Slots: 3
-Capital invertible: $400 × 0.95 = $380
-Monto por trade: $380 / 3 = $126.67
-✅ Operación viable
-```
-
-**Escenario 2: Cuenta Estándar ($5,000)**
-```
-Equity: $5,000
-Slots: 10
-Capital invertible: $5,000 × 0.95 = $4,750
-Monto por trade: $4,750 / 10 = $475.00
-✅ Operación viable
-```
-
-### 5.2 Sistema Alternativo: Guardián de Riesgo v3.0 (Backtesting)
+### 5.2 Sistema Complementario: Guardián de Riesgo (Backtesting)
 
 **Archivo fuente:** `src/strategies/btc_swing_v1/backtester.py`
 
@@ -525,10 +507,10 @@ Monto a invertir: $10,000 × 0.12 = $1,200
 
 | Sistema | Uso | Ventaja |
 |--------|-----|---------|
-| **Smart Scale** | Bot en vivo | Adapta slots según equity, previene errores de API |
-| **Guardián de Riesgo v3.0** | Backtesting | Adapta tamaño según volatilidad (ATR) |
+| **Tiered Weighted Portfolio** | Bot en vivo (`run_portfolio.py`) | Asignación 60/30/10 por calidad; filtra activos no-Tier; maximiza ROI y control de riesgo |
+| **Guardián de Riesgo (ATR)** | Backtesting | Adapta tamaño según volatilidad (ATR) dentro de cada Tier |
 
-**Nota:** Ambos sistemas son complementarios y se usan en contextos diferentes.
+**Nota:** El Tiered Portfolio define *cuánto* capital va a cada Tier; el Guardián de Riesgo y las reglas de salida (TSL, ADX) definen el comportamiento dentro de cada posición.
 
 ---
 
@@ -584,8 +566,8 @@ Este documento ha sido validado contra el código actual en:
 - ✅ `src/core/risk_manager.py` (líneas 1-117)
 - ✅ `src/strategies/btc_swing_v1/backtester.py` (validado contra búsquedas semánticas)
 
-**Última actualización:** 2025-01-14  
-**Versión del código validado:** v3.7 (backtester), v4.1 (feature engineering)
+**Última actualización:** 2026-02-16  
+**Versión del código validado:** v2.0 (Tiered Portfolio Edition), backtester v3.7, feature engineering v4.1
 
 ---
 

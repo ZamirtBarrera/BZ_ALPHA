@@ -1,25 +1,24 @@
 # 📊 BZ Alpha - Portfolio Performance Report
-## Volatility Edition - Smoke Test Results (Febrero 2026)
+## v2.0 - Tiered Weighted Strategy (Tiered Portfolio Edition)
 
-**Versión:** 2.0  
+**Versión:** 2.0 (Tiered Portfolio Edition)  
 **Fecha del Reporte:** Febrero 2026  
-**Período de Análisis:** Smoke Test - Volatility Edition  
+**Período de Análisis:** Smoke Test / Backtesting con asignación por Tiers  
 **Autor:** Portfolio Manager  
-**Estado:** ✅ **0 Pérdidas en 20 Activos**
+**Estrategia:** Portafolio Ponderado por Calidad (60% Elite / 30% Strong / 10% Speculative)
 
 ---
 
 ## 1. Resumen Ejecutivo
 
-### 1.1 El Éxito de la "Volatility Edition"
+### 1.1 Estrategia v2.0: Tiered Weighted Portfolio
 
-La **Volatility Edition** de BZ Alpha ha demostrado una **robustez excepcional** en condiciones de mercado volátiles. El sistema completó un "Smoke Test" exhaustivo sobre **20 activos** con resultados que superan todas las expectativas:
+La **Tiered Portfolio Edition** de BZ Alpha asigna capital según **calidad y volatilidad histórica** del activo. Solo se operan los activos incluidos en los Tiers; el resto (ej. XRP, TRX) se **filtra automáticamente**.
 
-**🎯 Resultado Clave:**
-- ✅ **0 activos en pérdida** (100% de tasa de éxito)
-- ✅ **20 activos con rendimiento positivo**
-- ✅ **Profit Factors excepcionales** en múltiples activos
-- ✅ **Robustez demostrada** ante drawdowns del mercado
+**🎯 Distribución de Capital:**
+- **TIER 1 (Elite — 60%):** FTM-USD, RNDR-USD, BNB-USD, MATIC-USD, SOL-USD (alta convicción)
+- **TIER 2 (Strong — 30%):** DOGE-USD, NVDA, INJ-USD, TSLA, BTC-USD (blue chips y fuertes)
+- **TIER 3 (Speculative — 10%):** MARA, AVAX-USD, NEAR-USD, MSTR, LTC-USD (alto riesgo/recompensa)
 
 ### 1.2 Métricas Globales del Portafolio
 
@@ -46,14 +45,15 @@ El período de prueba (Febrero 2026) se caracterizó por:
 
 ---
 
-## 2. Clasificación de Activos (Tier List)
+## 2. Clasificación de Activos (Tier List) — v2.0
 
-### 2.1 Tier 1: Alpha Generators 🏆
+La asignación de capital sigue la lista maestra de Tiers. Activos **fuera de estas listas** (ej. XRP-USD, TRX-USD) no se operan.
 
-**Características:**
-- Rendimiento > 100%
-- Profit Factor > 5.0
-- Máxima generación de alpha
+### 2.1 Tier 1: Elite (60% del Capital) 🏆
+
+**Características:** Alta convicción; máxima asignación.
+
+**Activos:** FTM-USD, RNDR-USD, BNB-USD, MATIC-USD, SOL-USD
 
 #### FTM-USD (Fantom)
 - **Rendimiento:** +694.8%
@@ -88,14 +88,13 @@ El período de prueba (Febrero 2026) se caracterizó por:
   - Demuestra adaptabilidad del sistema a diferentes tipos de activos
   - **Rol en Portafolio:** Generador de alpha complementario
 
-### 2.2 Tier 2: High Efficiency ⚡
+### 2.2 Tier 2: Strong (30% del Capital) ⚡
 
-**Características:**
-- Rendimiento: 50% - 100%
-- Profit Factor: 3.0 - 5.0
-- Alta eficiencia riesgo-retorno
+**Características:** Blue chips y fuertes; asignación intermedia.
 
-#### SOL-USD (Solana)
+**Activos:** DOGE-USD, NVDA, INJ-USD, TSLA, BTC-USD
+
+#### SOL-USD (Solana) — Tier 1 en lista actual
 - **Rendimiento:** +30.0%
 - **Profit Factor:** 10.77
 - **Win Rate:** 40.0%
@@ -123,14 +122,13 @@ El período de prueba (Febrero 2026) se caracterizó por:
   - Exchange token con correlación moderada con mercado crypto
   - **Rol en Portafolio:** Diversificador de alta eficiencia
 
-### 2.3 Tier 3: Foundation 🏛️
+### 2.3 Tier 3: Speculative (10% del Capital) 🏛️
 
-**Características:**
-- Rendimiento: 20% - 50%
-- Profit Factor: 2.0 - 3.0
-- Estabilidad y base del portafolio
+**Características:** Alto riesgo/recompensa; asignación menor.
 
-#### BTC-USD (Bitcoin)
+**Activos:** MARA, AVAX-USD, NEAR-USD, MSTR, LTC-USD
+
+#### BTC-USD (Bitcoin) — Tier 2 en lista actual
 - **Rendimiento:** +29.7%
 - **Profit Factor:** 2.71
 - **Win Rate:** 33.1%
@@ -158,14 +156,14 @@ El período de prueba (Febrero 2026) se caracterizó por:
   - Estabilidad institucional
   - **Rol en Portafolio:** Diversificación de clase de activo
 
-### 2.4 Resumen por Tier
+### 2.4 Resumen por Tier (v2.0 — Asignación de Capital)
 
-| Tier | Activos | Rendimiento Promedio | Profit Factor Promedio | Contribución al Portafolio |
-|------|---------|----------------------|----------------------|---------------------------|
-| **Tier 1: Alpha Generators** | 3 | +325.2% | 6.02 | Máxima generación de alpha |
-| **Tier 2: High Efficiency** | 4 | +68.3% | 5.86 | Alta eficiencia riesgo-retorno |
-| **Tier 3: Foundation** | 13 | +45.2% | 2.41 | Estabilidad y base sólida |
-| **TOTAL** | **20** | **+100.0%** | **3.53** | **100% de éxito** |
+| Tier | % Capital | Activos (lista actual) | Rol |
+|------|-----------|-------------------------|-----|
+| **Tier 1: Elite** | **60%** | FTM-USD, RNDR-USD, BNB-USD, MATIC-USD, SOL-USD | Alta convicción |
+| **Tier 2: Strong** | **30%** | DOGE-USD, NVDA, INJ-USD, TSLA, BTC-USD | Blue chips y fuertes |
+| **Tier 3: Speculative** | **10%** | MARA, AVAX-USD, NEAR-USD, MSTR, LTC-USD | Alto riesgo/recompensa |
+| **Ignorados** | 0% | Cualquier activo fuera de las listas (ej. XRP, TRX) | Filtrado automático |
 
 ---
 
@@ -310,26 +308,17 @@ El período de prueba (Febrero 2026) se caracterizó por:
 
 ## 5. Recomendaciones Estratégicas
 
-### 5.1 Asignación de Capital por Tier
+### 5.1 Asignación de Capital por Tier (v2.0)
 
-**Propuesta de Asignación:**
-- **Tier 1 (Alpha Generators):** 40% del capital
-  - FTM: 15%
-  - RNDR: 15%
-  - DOGE: 10%
-- **Tier 2 (High Efficiency):** 35% del capital
-  - SOL: 12%
-  - MATIC: 12%
-  - BNB: 11%
-- **Tier 3 (Foundation):** 25% del capital
-  - BTC: 8%
-  - ETH: 8%
-  - Acciones: 9%
+**Asignación en producción:**
+- **Tier 1 (Elite):** 60% del capital — FTM-USD, RNDR-USD, BNB-USD, MATIC-USD, SOL-USD
+- **Tier 2 (Strong):** 30% del capital — DOGE-USD, NVDA, INJ-USD, TSLA, BTC-USD
+- **Tier 3 (Speculative):** 10% del capital — MARA, AVAX-USD, NEAR-USD, MSTR, LTC-USD
 
 **Justificación:**
-- Mayor exposición a generadores de alpha (Tier 1)
-- Balance con estabilidad (Tier 3)
-- Eficiencia intermedia (Tier 2)
+- Maximizar ROI concentrando capital en activos de alta convicción (Tier 1)
+- Reducir riesgo con blue chips y fuertes (Tier 2) y exposición limitada a especulativos (Tier 3)
+- Activos no incluidos en estos Tiers se ignoran automáticamente
 
 ### 5.2 Monitoreo Continuo
 
@@ -378,11 +367,11 @@ El período de prueba (Febrero 2026) se caracterizó por:
 
 ### 6.3 Próximos Pasos
 
-1. **Implementar Asignación de Capital por Tier**
-2. **Monitoreo Continuo de Métricas Clave**
-3. **Re-entrenamiento Periódico con Datos Actualizados**
-4. **Evaluación de Nuevos Activos Candidatos**
-5. **Optimización de Parámetros por Activo**
+1. **Operar con asignación Tiered 60/30/10** (`run_portfolio.py` ya respeta Tiers)
+2. **Monitoreo continuo** con `audit_fleet.py` y métricas clave
+3. **Re-entrenamiento periódico** (WFA + Optuna) con datos actualizados
+4. **Evaluación de candidatos** para subir/bajar de Tier según rendimiento
+5. **Limpieza de caché** (`clean_all.py`) cuando sea necesario para evitar fantasmas con Alpaca
 
 ---
 
@@ -423,9 +412,9 @@ El período de prueba (Febrero 2026) se caracterizó por:
 ---
 
 **Reporte de Performance del Portafolio v2.0**  
-*Volatility Edition - Smoke Test Results*  
+*Tiered Weighted Strategy - Tiered Portfolio Edition*  
 *Última actualización: Febrero 2026*  
-*Portafolio: 20 Activos - 0 Pérdidas*
+*Asignación: 60% Elite / 30% Strong / 10% Speculative*
 
 ---
 

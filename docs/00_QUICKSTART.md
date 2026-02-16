@@ -1,9 +1,9 @@
 # 🚀 BZ Alpha - Quickstart Guide
 ## Guía Rápida de Inicio
 
-**Versión:** 1.0  
-**Fecha:** 2026-02-05  
-**Propósito:** Guía rápida para operar el sistema
+**Versión:** 2.0 (Tiered Portfolio Edition)  
+**Fecha:** 2026-02-16  
+**Propósito:** Guía rápida para operar el sistema BZ Alpha con estrategia de portafolio ponderado por calidad (Tiers).
 
 ---
 
@@ -39,10 +39,10 @@ Crear archivo `.env` en la raíz del proyecto:
 TELEGRAM_BOT_TOKEN=tu_token_aqui
 TELEGRAM_CHAT_ID=tu_chat_id_aqui
 
-# Alpaca API (para trading en vivo)
+# Alpaca API (Paper Trading por defecto)
 ALPACA_API_KEY=tu_api_key_aqui
 ALPACA_SECRET_KEY=tu_secret_key_aqui
-ALPACA_BASE_URL=https://paper-api.alpaca.markets  # Paper Trading
+ALPACA_BASE_URL=https://paper-api.alpaca.markets
 ```
 
 ---
@@ -90,54 +90,49 @@ python main.py --asset btc_usd --strategy btc_swing_v1 --mode backtest
 - Entrena modelo final
 - Guarda modelo en `models/bz_alpha_model_{TICKER}.joblib`
 
-### 2.3 Auditar Resultados del Laboratorio
+### 2.3 Auditar Resultados (Rendimiento Histórico)
 
-**Comando:**
+**Auditar flota completa (recomendado):**
 ```bash
-python audit_lab.py
+python audit_fleet.py
 ```
 
 **Qué hace:**
-- Carga modelos entrenados
-- Ejecuta backtesting con datos actualizados
+- Itera sobre todos los activos configurados
+- Carga modelos entrenados y ejecuta backtesting con datos actualizados
 - Calcula métricas (Rendimiento, Profit Factor, Win Rate, Max Drawdown)
-- Genera reporte consolidado
+- Genera reporte consolidado de la flota
 
-**Output:**
-- Tabla en consola con resultados
-- `reports/LAB_PERFORMANCE_SUMMARY.csv`
+**Output:** Tabla en consola y archivos en `reports/`
 
-**Auditar activo específico:**
+**Auditar laboratorio (activo específico o múltiples):**
 ```bash
+python audit_lab.py
 python audit_lab.py --asset ftm_usd
-```
-
-**Auditar múltiples activos:**
-```bash
 python audit_lab.py --assets ftm_usd,rndr_usd,inj_usd
 ```
 
+**Output:** `reports/LAB_PERFORMANCE_SUMMARY.csv`
+
 ### 2.4 Iniciar Trading en Vivo (Paper Trading)
+
+**Script principal de ejecución:** `run_portfolio.py`
 
 **Ejecutar una vez:**
 ```bash
 python run_portfolio.py
 ```
 
-**Modo bucle 24/7:**
+**Modo bucle continuo (recomendado para operación):**
 ```bash
 python run_portfolio.py --loop
 ```
 
 **Qué hace:**
-- Escanea todos los activos en `src/config/assets/`
-- Para cada activo:
-  - Carga modelo entrenado
-  - Descarga datos actuales
-  - Genera predicción
-  - Ejecuta orden si es necesario (compra/venta)
-- Consolida resultados
-- Envía mensaje a Telegram (si está configurado)
+- Itera sobre la lista de activos del portafolio (Tiers 1, 2 y 3)
+- Para cada activo: verifica que esté en la lista de Tiers, comprueba si el mercado está abierto (Criptos 24/7; Stocks L-V 9:30–16:00 ET), genera predicción con el modelo y ejecuta compra/venta si aplica
+- Respeta gestión de riesgo (Trailing Stop, filtro ADX > 25, sincronización con Alpaca)
+- Envía notificación por Telegram si está configurado
 
 **Modo cuenta real (¡CUIDADO!):**
 ```bash
@@ -145,6 +140,19 @@ python run_portfolio.py --live
 ```
 
 ⚠️ **ADVERTENCIA:** El modo `--live` usa dinero real. Solo usar después de validar exhaustivamente en Paper Trading.
+
+### 2.5 Limpieza de Caché
+
+**Comando:**
+```bash
+python clean_all.py
+```
+
+**Qué hace:**
+- Elimina archivos de caché (`.json`, `.pkl`, `.db`) en el proyecto para evitar estados obsoletos o "fantasmas" entre datos locales y la API de Alpaca
+- No borra `settings.py`, `requirements.txt` ni el propio script
+
+**Cuándo usar:** Tras cambios de configuración, antes de re-entrenar la flota o si se detectan inconsistencias entre posiciones locales y el broker.
 
 ---
 
@@ -160,7 +168,7 @@ pip install -r requirements.txt
 python train_fleet.py
 
 # 3. Auditar resultados
-python audit_lab.py
+python audit_fleet.py
 
 # 4. Verificar que los modelos se entrenaron correctamente
 ls models/
@@ -173,7 +181,7 @@ ls models/
 python train_fleet.py
 
 # 2. Auditar para verificar rendimiento
-python audit_lab.py
+python audit_fleet.py
 
 # 3. Si todo está bien, iniciar trading en vivo
 python run_portfolio.py --loop
@@ -193,6 +201,7 @@ python main.py --asset nuevo_usd --strategy btc_swing_v1 --mode backtest
 
 # 4. Auditar el nuevo activo
 python audit_lab.py --asset nuevo_usd
+# (O auditar flota completa: python audit_fleet.py)
 ```
 
 ### 3.4 Escenario: Debugging de un Activo
@@ -406,7 +415,7 @@ ls models/bz_alpha_model_{TICKER}.joblib
 
 ### 7.2 Checklist Semanal
 
-- [ ] Revisar rendimiento: `python audit_lab.py`
+- [ ] Revisar rendimiento: `python audit_fleet.py`
 - [ ] Verificar que modelos están actualizados
 - [ ] Revisar reportes: `reports/LAB_PERFORMANCE_SUMMARY.csv`
 - [ ] Verificar que no hay errores persistentes en logs
@@ -414,7 +423,7 @@ ls models/bz_alpha_model_{TICKER}.joblib
 ### 7.3 Checklist Mensual
 
 - [ ] Re-entrenar toda la flota: `python train_fleet.py`
-- [ ] Auditar resultados: `python audit_lab.py`
+- [ ] Auditar resultados: `python audit_fleet.py`
 - [ ] Revisar y actualizar configuraciones de activos si es necesario
 - [ ] Verificar que todos los modelos tienen Profit Factor > 2.0
 
@@ -428,6 +437,7 @@ python train_fleet.py                    # Entrenar toda la flota
 python main.py --asset btc_usd --mode backtest  # Entrenar un activo
 
 # AUDITORÍA
+python audit_fleet.py                    # Auditar flota (rendimiento histórico)
 python audit_lab.py                      # Auditar laboratorio
 python audit_lab.py --asset ftm_usd      # Auditar un activo
 
@@ -437,6 +447,7 @@ python run_portfolio.py --loop           # Modo bucle 24/7
 python run_portfolio.py --live           # Cuenta real (¡CUIDADO!)
 
 # UTILIDADES
+python clean_all.py                      # Limpieza de caché (.json, .pkl, .db)
 ls models/                               # Ver modelos entrenados
 ls reports/                              # Ver reportes
 tail -f logs/bz_alpha.log                # Ver logs en tiempo real

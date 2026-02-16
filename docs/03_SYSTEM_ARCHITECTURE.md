@@ -1,10 +1,10 @@
 # 🏗️ BZ Alpha - System Architecture
 ## Manual Técnico de Arquitectura del Sistema
 
-**Versión:** 1.0  
-**Fecha:** 2026-02-05  
+**Versión:** 2.0 (Tiered Portfolio Edition)  
+**Fecha:** 2026-02-16  
 **Autor:** Senior Software Architect  
-**Propósito:** Documentación técnica para mantenimiento y operación del software
+**Propósito:** Documentación técnica para mantenimiento y operación del software BZ Alpha v2.0 (Tiered Weighted Strategy)
 
 ---
 
@@ -189,47 +189,57 @@ BZ_ALPHA/
    └─────────────────────────────────────────┘
 ```
 
-### 2.2 Flujo de Trading en Vivo
+### 2.2 Flujo de Trading en Vivo (`run_portfolio.py`)
 
-**Archivo:** `run_portfolio.py` → `src/live_bot/controller.py`
+**Archivo principal:** `run_portfolio.py` → `src/live_bot/controller.py`
+
+El script **itera sobre la lista de activos del portafolio** y, para cada uno, sigue el flujo de decisión: **Check Tier → Check Market Open → Predict → Buy/Sell**. Activos que no pertenecen a ningún Tier (ej. XRP, TRX) se **filtran** y no se operan.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    FLUJO DE TRADING EN VIVO                  │
+│              FLUJO DE DECISIÓN run_portfolio.py               │
 └─────────────────────────────────────────────────────────────┘
 
-1. INICIALIZACIÓN
+Para cada activo en la lista de portafolio:
+
+1. CHECK TIER
    ┌─────────────────────────────────────────┐
-   │ LiveTradingBot.inicializar()           │
-   │                                          │
-   │ - Cargar modelo entrenado               │
-   │ - Conectar con broker (Alpaca)         │
-   │ - Verificar posición actual            │
+   │ ¿Activo en TIER 1 / 2 / 3?              │
+   │ Si NO → SKIP (no operar; activo ignorado)│
+   │ Si SÍ → Continuar                        │
    └─────────────────────────────────────────┘
                     ↓
-2. ANÁLISIS (analyzer.py)
+2. CHECK MARKET OPEN
    ┌─────────────────────────────────────────┐
-   │ - Descargar datos actuales (yfinance)  │
-   │ - Calcular features técnicas            │
-   │ - Generar predicción (modelo)            │
-   │ - Aplicar umbral optimizado             │
+   │ Criptos: 24/7 → siempre abierto         │
+   │ Stocks:  L-V 9:30–16:00 ET               │
+   │ Si mercado cerrado → SKIP (bloquear op.) │
+   │ Si abierto → Continuar                   │
    └─────────────────────────────────────────┘
                     ↓
-3. DECISIÓN
+3. PREDICT (analyzer.py)
    ┌─────────────────────────────────────────┐
-   │ - Señal > Umbral? → COMPRA              │
-   │ - En posición + TSL activado? → VENTA   │
-   │ - En posición + Break-Even? → VENTA     │
-   │ - En posición + Señal 0? → VENTA        │
+   │ - Cargar modelo entrenado                │
+   │ - Descargar datos actuales (yfinance)    │
+   │ - Calcular features técnicas             │
+   │ - Generar predicción (XGBoost: Compra/   │
+   │   Venta/Hold) + umbral optimizado        │
+   │ - Aplicar filtros (ADX > 25, etc.)       │
    └─────────────────────────────────────────┘
                     ↓
-4. EJECUCIÓN (trader.py)
+4. BUY / SELL (trader.py)
    ┌─────────────────────────────────────────┐
-   │ - Calcular tamaño posición (Smart Scale)│
-   │ - Ejecutar orden (Alpaca API)          │
-   │ - Actualizar posición                   │
+   │ - Tamaño de posición según Tier (60/30/10)│
+   │ - Reglas de salida: TSL, Break-Even,     │
+   │   señal de venta; sincronización con     │
+   │   archivos locales .json y API Alpaca    │
+   │ - Ejecutar orden (Alpaca API)            │
    └─────────────────────────────────────────┘
 ```
+
+**Horarios de mercado:**
+- **Criptos:** 24/7 — no se bloquea por horario.
+- **Stocks (NVDA, TSLA, MSTR, MARA, etc.):** Lunes–Viernes 9:30–16:00 ET. Si el mercado está cerrado, la operación se **bloquea** para ese activo.
 
 ### 2.3 Flujo de Datos: yfinance → Modelo → Señal
 
@@ -381,20 +391,25 @@ ejecutar_backtesting(datos_completos, predicciones, ticker, ...)
 
 **Archivo:** `src/config/settings.py`
 
-**Variables Principales:**
+**Variables Principales (v2.0 — Tiered Portfolio):**
+
+La asignación de capital sigue Tiers. Solo los activos incluidos en `TIER_1_ASSETS`, `TIER_2_ASSETS` y `TIER_3_ASSETS` se operan; el resto se filtra. `ACTIVE_TICKERS` se construye a partir de estas listas.
+
 ```python
-# Lista maestra de activos activos
-ACTIVE_TICKERS = CRYPTO_ARMY_15 + STOCKS_CRAZY_5
+# TIER 1 (Elite — 60% del capital): Alta convicción
+TIER_1_ASSETS = ['SOL-USD', 'FTM-USD', 'RNDR-USD', 'MATIC-USD', 'BNB-USD']
 
-# Ejército Cripto (15 activos)
-CRYPTO_ARMY_15 = [
-    'BTC-USD', 'ETH-USD', 'XRP-USD', 'DOGE-USD', 'LINK-USD', 
-    'FTM-USD', 'SOL-USD', 'BNB-USD', 'RNDR-USD', 'AVAX-USD', 
-    'TRX-USD', 'LTC-USD', 'INJ-USD', 'MATIC-USD', 'NEAR-USD'
-]
+# TIER 2 (Strong — 30% del capital): Blue chips y fuertes
+TIER_2_ASSETS = ['TSLA', 'INJ-USD', 'DOGE-USD', 'BTC-USD', 'NVDA']
 
-# Acciones "Locas" (5 activos)
-STOCKS_CRAZY_5 = ['MSTR', 'MARA', 'COIN', 'TSLA', 'NVDA']
+# TIER 3 (Speculative — 10% del capital): Alto riesgo/recompensa
+TIER_3_ASSETS = ['MARA', 'MSTR', 'LTC-USD', 'NEAR-USD', 'AVAX-USD']
+
+# Asignación por Tier (TIER_ALLOCATION en settings.py)
+# TIER_1: 0.60, TIER_2: 0.30, TIER_3: 0.10
+
+# Activos fuera de estas listas (ej. XRP-USD, TRX-USD) se ignoran automáticamente
+ACTIVE_TICKERS = list(dict.fromkeys(TIER_1_ASSETS + TIER_2_ASSETS + TIER_3_ASSETS))
 ```
 
 ### 4.2 Configuración por Activo
@@ -526,47 +541,56 @@ python train_fleet.py
 - Modelos entrenados en `models/`
 - Logs en `logs/train_fleet.log`
 
-### 5.3 `audit_lab.py`
+### 5.3 `audit_fleet.py` y `audit_lab.py`
 
-**Propósito:** Auditar rendimiento de modelos del laboratorio.
+**`audit_fleet.py`** — Auditar rendimiento histórico de la flota completa.
 
 **Uso:**
 ```bash
-python audit_lab.py                    # Audita activos del lab por defecto
-python audit_lab.py --asset ftm_usd    # Audita solo FTM
-python audit_lab.py --assets ftm_usd,rndr_usd  # Audita múltiples
+python audit_fleet.py
 ```
 
-**Flujo:**
-1. Carga modelo entrenado
-2. Descarga datos actualizados
-3. Calcula features
-4. Genera predicciones
-5. Ejecuta backtesting
-6. Genera reporte consolidado
+**Flujo:** Itera sobre activos configurados, carga modelos, backtesting con datos actualizados, genera reporte consolidado. **Output:** tabla en consola y archivos en `reports/`.
 
-**Output:**
-- `reports/LAB_PERFORMANCE_SUMMARY.csv`
+**`audit_lab.py`** — Auditar laboratorio (activo específico o múltiples).
+
+**Uso:**
+```bash
+python audit_lab.py
+python audit_lab.py --asset ftm_usd
+python audit_lab.py --assets ftm_usd,rndr_usd,inj_usd
+```
+
+**Output:** `reports/LAB_PERFORMANCE_SUMMARY.csv`
 
 ### 5.4 `run_portfolio.py`
 
-**Propósito:** Ejecutar trading en vivo para todo el portafolio.
+**Propósito:** Ejecutar trading en vivo para todo el portafolio respetando Tiers, horarios de mercado y gestión de riesgo.
 
 **Uso:**
 ```bash
 python run_portfolio.py              # Ejecutar una vez
-python run_portfolio.py --loop       # Modo bucle 24/7
+python run_portfolio.py --loop       # Modo bucle continuo (recomendado)
 python run_portfolio.py --live       # Cuenta real (¡CUIDADO!)
 ```
 
-**Flujo:**
-1. Escanea `src/config/assets/` para encontrar activos
-2. Para cada activo:
-   - Inicializa `LiveTradingBot`
-   - Ejecuta análisis y decisión
-   - Ejecuta orden si es necesario
-3. Consolida resultados
-4. Envía mensaje a Telegram
+**Flujo de decisión (por activo):**
+1. **Check Tier:** Si el activo no está en TIER 1, 2 o 3 → SKIP (no operar).
+2. **Check Market Open:** Criptos 24/7; Stocks L-V 9:30–16:00 ET. Si cerrado → SKIP.
+3. **Predict:** Cargar modelo, features, predicción (Compra/Venta/Hold), filtros (ADX > 25, etc.).
+4. **Buy/Sell:** Calcular tamaño según Tier (60/30/10), aplicar TSL y sincronización con Alpaca; ejecutar orden si aplica.
+5. Consolida resultados y envía notificación por Telegram si está configurado.
+
+### 5.5 `clean_all.py`
+
+**Propósito:** Limpieza de caché para evitar estados obsoletos o "fantasmas" entre archivos locales (`.json`, `.pkl`, `.db`) y la API de Alpaca.
+
+**Uso:**
+```bash
+python clean_all.py
+```
+
+**Cuándo usar:** Tras cambios de configuración, antes de re-entrenar la flota o si se detectan inconsistencias entre posiciones locales y el broker.
 
 ---
 
