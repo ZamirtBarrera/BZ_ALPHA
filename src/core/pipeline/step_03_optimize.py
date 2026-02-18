@@ -2,6 +2,7 @@ from typing import Any, Dict, Optional, Tuple
 
 import pandas as pd
 
+from src.config.settings import ASSET_OPTIMIZATION_CONFIG
 from src.core.logger_config import get_logger
 
 
@@ -24,7 +25,7 @@ def ejecutar_paso_3(
     datos_optimizacion: pd.DataFrame,
     strategy_modules,
     asset_config,
-    n_trials: int = 100
+    n_trials: Optional[int] = None
 ) -> Optional[Dict[str, Any]]:
     """
     PASO 2.5: OPTIMIZACIÓN MULTI-OBJETIVO CON OPTUNA
@@ -33,7 +34,7 @@ def ejecutar_paso_3(
         datos_optimizacion: Subconjunto de datos para optimización.
         strategy_modules: Colección de módulos de la estrategia.
         asset_config: Módulo de configuración del activo.
-        n_trials: Número de iteraciones de Optuna.
+        n_trials: Override opcional de trials; si es None, se usa ASSET_OPTIMIZATION_CONFIG.
 
     Returns:
         Diccionario de hiperparámetros optimizados o None.
@@ -60,9 +61,18 @@ def ejecutar_paso_3(
         logger.error("[OPTIM] Verifique que exista el archivo hyperparameter_optimizer.py en la estrategia.")
         return None
 
+    # Optimización adaptativa: trials por ticker desde settings (override opcional con n_trials)
+    ticker = getattr(asset_config, 'TICKER', 'UNKNOWN')
+    trials = (
+        n_trials
+        if n_trials is not None
+        else ASSET_OPTIMIZATION_CONFIG.get(ticker, ASSET_OPTIMIZATION_CONFIG['DEFAULT'])
+    )
+
     logger.info("\n" + "=" * 60)
     logger.info("[STEP 2.5] OPTIMIZACIÓN MULTI-OBJETIVO CON OPTUNA (v3.5)")
     logger.info("=" * 60)
+    logger.info("[OPTIMIZE] Iniciando optimización para %s con %s trials (Configuración adaptativa).", ticker, trials)
 
     logger.info("[OPTIM] Conjunto de datos para optimización multi-objetivo:")
     logger.info(f"        - Fecha inicio: {datos_optimizacion.index[0].date()}")
@@ -71,7 +81,7 @@ def ejecutar_paso_3(
     logger.info(f"        - Características (features): {len(asset_config.FEATURES)}")
     logger.info("[OPTIM] Objetivos: Maximizar Sharpe Ratio (60%) + Rendimiento Total (40%)")
     logger.info("\n[OPTIM] 🚀 Iniciando proceso de optimización...")
-    logger.info(f"[OPTIM] Búsqueda EXHAUSTIVA con {n_trials} trials configurada")
+    logger.info(f"[OPTIM] Búsqueda EXHAUSTIVA con {trials} trials configurada")
     logger.info("[OPTIM] Esto puede tomar varios minutos. Por favor, espere...")
 
     try:
@@ -79,7 +89,7 @@ def ejecutar_paso_3(
             datos=datos_optimizacion,
             features=asset_config.FEATURES,
             target=asset_config.TARGET,
-            n_trials=n_trials
+            n_trials=trials
         )
 
         if best_params is None:

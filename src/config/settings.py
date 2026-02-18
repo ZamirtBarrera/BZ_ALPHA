@@ -43,3 +43,34 @@ TIER_ALLOCATION = {
     'TIER_2': 0.30,
     'TIER_3': 0.10
 }
+
+# ==============================================================================
+# OPTIMIZACIÓN ADAPTATIVA (Optuna trials por activo)
+# ==============================================================================
+# Número de trials de Optuna por ticker. Activos no listados usan DEFAULT.
+# Correcciones finales post-testing.
+ASSET_OPTIMIZATION_CONFIG = {
+    # --- TIER 1 (Elite) ---
+    'FTM-USD': 50,    # Óptimo
+    'RNDR-USD': 100,  # CONFIRMADO: 100 trials generó +149% ROI (vs +90% antes)
+    'SOL-USD': 50,
+    'BNB-USD': 50,
+    'MATIC-USD': 50,
+
+    # --- TIER 2 (Strong) ---
+    'DOGE-USD': 100,  # CONFIRMADO: 100 trials mejoró el Profit Factor
+    'BTC-USD': 100,   # Seguridad
+    'TSLA': 100,
+    'NVDA': 50,
+    'INJ-USD': 50,
+
+    # --- TIER 3 (Speculative) ---
+    'MARA': 50,       # CORRECCIÓN: Revertimos de 25 a 50. (25 bajó el rendimiento, 50 es su punto dulce).
+    'AVAX-USD': 50,
+    'NEAR-USD': 50,
+    'LTC-USD': 50,
+    'MSTR': 50,
+
+    # --- DEFAULT ---
+    'DEFAULT': 50
+}
