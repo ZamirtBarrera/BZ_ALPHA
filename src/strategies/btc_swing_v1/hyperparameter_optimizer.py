@@ -1018,7 +1018,7 @@ def _ejecutar_test_estabilidad_con_tscv(best_params: Dict, best_sharpe: float,
 
 
 def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: str, 
-                            n_trials: int = 50) -> Optional[Dict]:
+                            n_trials: int = 100) -> Optional[Dict]:
     """
     Optimiza hiperparámetros de XGBoost usando Optuna con validación robusta anti-overfitting.
     
@@ -1032,7 +1032,7 @@ def optimize_hyperparameters(datos: pd.DataFrame, features: List[str], target: s
         datos: DataFrame con características y target (TODOS los datos disponibles)
         features: Lista de características a usar
         target: Nombre de la columna objetivo
-        n_trials: Número de pruebas a realizar (default: 50)
+        n_trials: Número de pruebas a realizar (default: 100)
     
     Returns:
         Diccionario con los mejores hiperparámetros encontrados, o None si falla
