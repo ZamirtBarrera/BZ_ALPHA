@@ -1,30 +1,32 @@
 import os
 import glob
 
-print("🧹 Iniciando limpieza profunda...")
+print("☢️  INICIANDO BORRADO NUCLEAR DE MEMORIA ☢️")
 
-# Patrones de archivos a eliminar
+# Buscar en TODAS las carpetas (src, data, reports, root)
 patrones = [
-    "**/*.json", 
-    "**/*.db", 
+    "**/*.json",
     "**/*.pkl",
-    "reports/*.csv"
+    "**/*.db",
+    "src/**/*.json",
+    "data/**/*.json"
 ]
 
-files_deleted = 0
+contador = 0
 
 for patron in patrones:
-    # Buscar en todas las carpetas y subcarpetas
-    for file_path in glob.glob(patron, recursive=True):
-        # No borrar archivos de configuración importantes ni el propio script
-        if "settings.py" in file_path or "requirements.txt" in file_path or "clean_all.py" in file_path:
+    # recursive=True busca dentro de subcarpetas
+    archivos = glob.glob(patron, recursive=True)
+    for archivo in archivos:
+        # NO borrar configuraciones ni el propio script
+        if "settings.py" in archivo or "borrar_todo.py" in archivo or "package" in archivo:
             continue
             
         try:
-            os.remove(file_path)
-            print(f"❌ Eliminado: {file_path}")
-            files_deleted += 1
+            os.remove(archivo)
+            print(f"🗑️ Eliminado: {archivo}")
+            contador += 1
         except Exception as e:
-            print(f"⚠️ No se pudo borrar {file_path}: {e}")
+            print(f"⚠️ Error borrando {archivo}: {e}")
 
-print(f"✨ Limpieza completada. {files_deleted} archivos eliminados.")
+print(f"\n✅ LISTO. Se eliminaron {contador} archivos de memoria.")
